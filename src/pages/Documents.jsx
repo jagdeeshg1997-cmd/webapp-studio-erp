@@ -207,7 +207,7 @@ export function DocumentView({ id }) {
       {share && (
         <ShareDialog refType="document" refId={doc.id} type={doc.type} number={doc.number} client={doc.client}
           vars={messageVars({ doc, client: doc.client, settings })} getElement={() => pdfRef.current} settings={settings}
-          onSent={() => { setSentKey((k) => k + 1); reload(); }} onClose={() => setShare(false)} />
+          onSent={() => { setSentKey((k) => k + 1); reload(); }} onMarkSent={markSent} onClose={() => setShare(false)} />
       )}
       {paying && <PaymentForm direction="in" initial={{ document_id: doc.id, client_id: doc.client_id, amount: Math.max(0, doc.balance), category_id: '' }}
         onClose={() => setPaying(false)} onSaved={() => reload()} />}
