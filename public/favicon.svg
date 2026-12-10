@@ -1,0 +1,3 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><clipPath id="wsic"><rect x="-500" y="14" width="2000" height="36"></rect></clipPath>
+<mask id="wsim" maskUnits="userSpaceOnUse" x="-500" y="-20" width="2000" height="104"><rect x="-500" y="-20" width="2000" height="104" fill="#fff"></rect><path d="M24 2L40 50L56 2" fill="none" stroke="#000" stroke-width="11"></path></mask></defs>
+<g clip-path="url(#wsic)"><path d="M8 2L24 50L40 2" fill="none" stroke="#0B2A4A" stroke-width="6.5" mask="url(#wsim)"></path><path d="M24 2L40 50L56 2" fill="none" stroke="#2F80ED" stroke-width="6.5"></path></g></svg>

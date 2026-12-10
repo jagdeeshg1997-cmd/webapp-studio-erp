@@ -1,0 +1,717 @@
+import { Hono } from 'hono';
+import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
+import { hashPassword, verifyPassword, randomToken } from './auth.js';
+import { all, first, run, today, addDays, addMonths, getSettings, nextNumber } from './db.js';
+import { DEFAULT_SETTINGS, DEFAULT_CATEGORIES, DEFAULT_SERVICES } from './defaults.js';
+import { computeTotals, r2 } from '../shared/calc.js';
+import { loadDemo, clearDemo, demoCounts } from './demo.js';
+import { seedRealData } from './realdata.js';
+
+const app = new Hono();
+const COOKIE = 'ws_session';
+const SESSION_DAYS = 30;
+const STAFF = ['admin', 'staff'];
+const ACTIVE_PROJECT = "('planning','active','on_hold')";
+
+class HttpError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+const fail = (status, message) => { throw new HttpError(status, message); };
+
+app.onError((err, c) => {
+  if (err instanceof HttpError) return c.json({ error: err.message }, err.status);
+  console.error(err);
+  const msg = String(err.message || err);
+  if (msg.includes('UNIQUE')) return c.json({ error: 'That value already exists. Please use a different one.' }, 409);
+  if (msg.includes('FOREIGN KEY')) return c.json({ error: 'This record is linked to other records and cannot be removed.' }, 409);
+  return c.json({ error: 'Something went wrong. Please try again.' }, 500);
+});
+
+// ---------------------------------------------------------------- auth
+async function loadUser(c) {
+  const token = getCookie(c, COOKIE);
+  if (!token) return null;
+  const u = await first(c.env.DB,
+    `SELECT u.id, u.name, u.email, u.phone, u.role, u.client_id, u.active, s.expires_at
+     FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ?`, token);
+  if (!u || !u.active || u.expires_at < new Date().toISOString()) return null;
+  return u;
+}
+
+const requireRole = (...roles) => async (c, next) => {
+  const user = c.get('user') || (await loadUser(c));
+  if (!user) fail(401, 'Please sign in.');
+  if (roles.length && !roles.includes(user.role)) fail(403, 'You do not have access to this.');
+  c.set('user', user);
+  await next();
+};
+const staffOnly = requireRole(...STAFF);
+const adminOnly = requireRole('admin');
+
+async function startSession(c, userId) {
+  const token = randomToken(32);
+  const expires = new Date(Date.now() + SESSION_DAYS * 864e5).toISOString();
+  await run(c.env.DB, 'INSERT INTO sessions (id, user_id, expires_at) VALUES (?, ?, ?)', token, userId, expires);
+  await run(c.env.DB, "UPDATE users SET last_login_at = datetime('now') WHERE id = ?", userId);
+  setCookie(c, COOKIE, token, {
+    httpOnly: true, sameSite: 'Lax', path: '/', maxAge: SESSION_DAYS * 86400,
+    secure: new URL(c.req.url).protocol === 'https:',
+  });
+}
+
+async function clientHasActiveProject(db, clientId) {
+  if (!clientId) return false;
+  const r = await first(db, `SELECT COUNT(*) n FROM projects WHERE client_id = ? AND status IN ${ACTIVE_PROJECT}`, clientId);
+  return r.n > 0;
+}
+
+async function seedBasics(db) {
+  const cats = await first(db, 'SELECT COUNT(*) n FROM categories');
+  if (!cats.n) {
+    await db.batch(DEFAULT_CATEGORIES.map(([m, n, col], i) =>
+      db.prepare('INSERT INTO categories (module, name, color, sort) VALUES (?, ?, ?, ?)').bind(m, n, col, i)));
+  }
+  const svc = await first(db, 'SELECT COUNT(*) n FROM services');
+  if (!svc.n) {
+    const catRows = await all(db, "SELECT id, name FROM categories WHERE module = 'service'");
+    const catId = (name) => catRows.find((r) => r.name === name)?.id ?? null;
+    await db.batch(DEFAULT_SERVICES.map(([name, kind, mp, p, cat]) =>
+      db.prepare('INSERT INTO services (name, kind, market_price, price, category_id) VALUES (?, ?, ?, ?, ?)')
+        .bind(name, kind, mp, p, catId(cat))));
+  }
+}
+
+app.get('/api/auth/state', async (c) => {
+  const n = await first(c.env.DB, 'SELECT COUNT(*) n FROM users');
+  const user = await loadUser(c);
+  const s = await getSettings(c.env.DB);
+  return c.json({
+    needsSetup: n.n === 0,
+    user: user && { id: user.id, name: user.name, email: user.email, role: user.role, client_id: user.client_id },
+    business: { name: s.business.name, phone: s.business.phone, email: s.business.email },
+  });
+});
+
+app.post('/api/auth/setup', async (c) => {
+  const n = await first(c.env.DB, 'SELECT COUNT(*) n FROM users');
+  if (n.n > 0) fail(400, 'Setup is already complete.');
+  const { name, email, password, phone, demo } = await c.req.json();
+  if (!name || !email || !password || password.length < 8) fail(400, 'Name, email and a password of at least 8 characters are required.');
+  const r = await run(c.env.DB, "INSERT INTO users (name, email, phone, password_hash, role) VALUES (?, ?, ?, ?, 'admin')",
+    name.trim(), email.trim().toLowerCase(), phone || null, await hashPassword(password));
+  await seedBasics(c.env.DB);
+  await seedRealData(c.env.DB, r.meta.last_row_id);
+  if (demo) await loadDemo(c.env.DB);
+  await startSession(c, r.meta.last_row_id);
+  return c.json({ ok: true });
+});
+
+app.post('/api/auth/login', async (c) => {
+  const { email, password } = await c.req.json();
+  const u = await first(c.env.DB, 'SELECT * FROM users WHERE email = ?', String(email || '').trim().toLowerCase());
+  if (!u || !(await verifyPassword(password || '', u.password_hash))) fail(401, 'Email or password is incorrect.');
+  if (!u.active) fail(403, 'This account is disabled. Please contact Webapp Studio.');
+  if (u.role === 'client') {
+    const s = await getSettings(c.env.DB);
+    if (!s.portal.enabled) fail(403, 'The client portal is currently closed.');
+    if (!(await clientHasActiveProject(c.env.DB, u.client_id))) fail(403, 'Your portal opens while you have an active project with us.');
+  }
+  await startSession(c, u.id);
+  return c.json({ ok: true });
+});
+
+app.post('/api/auth/logout', async (c) => {
+  const token = getCookie(c, COOKIE);
+  if (token) await run(c.env.DB, 'DELETE FROM sessions WHERE id = ?', token);
+  deleteCookie(c, COOKIE, { path: '/' });
+  return c.json({ ok: true });
+});
+
+app.post('/api/auth/password', requireRole(), async (c) => {
+  const { current, next } = await c.req.json();
+  const u = await first(c.env.DB, 'SELECT * FROM users WHERE id = ?', c.get('user').id);
+  if (!(await verifyPassword(current || '', u.password_hash))) fail(400, 'Current password is incorrect.');
+  if (!next || next.length < 8) fail(400, 'New password must be at least 8 characters.');
+  await run(c.env.DB, 'UPDATE users SET password_hash = ? WHERE id = ?', await hashPassword(next), u.id);
+  return c.json({ ok: true });
+});
+
+// ---------------------------------------------------------------- users (admin)
+app.get('/api/users', adminOnly, async (c) => c.json(await all(c.env.DB,
+  `SELECT u.id, u.name, u.email, u.phone, u.role, u.client_id, u.active, u.last_login_at, u.created_at, cl.name client_name
+   FROM users u LEFT JOIN clients cl ON cl.id = u.client_id ORDER BY u.role, u.name`)));
+
+app.post('/api/users', adminOnly, async (c) => {
+  const b = await c.req.json();
+  if (!b.name || !b.email || !b.password || b.password.length < 8) fail(400, 'Name, email and a password of at least 8 characters are required.');
+  if (!['admin', 'staff', 'client'].includes(b.role)) fail(400, 'Choose a role.');
+  if (b.role === 'client' && !b.client_id) fail(400, 'Pick the client this login belongs to.');
+  const r = await run(c.env.DB, 'INSERT INTO users (name, email, phone, password_hash, role, client_id, active) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    b.name.trim(), b.email.trim().toLowerCase(), b.phone || null, await hashPassword(b.password), b.role,
+    b.role === 'client' ? b.client_id : null, b.active === false ? 0 : 1);
+  return c.json({ id: r.meta.last_row_id });
+});
+
+app.put('/api/users/:id', adminOnly, async (c) => {
+  const id = Number(c.req.param('id'));
+  const b = await c.req.json();
+  const me = c.get('user');
+  if (id === me.id && (b.role && b.role !== 'admin' || b.active === false)) fail(400, 'You cannot demote or disable your own account.');
+  const u = await first(c.env.DB, 'SELECT * FROM users WHERE id = ?', id);
+  if (!u) fail(404, 'User not found.');
+  const role = b.role || u.role;
+  await run(c.env.DB, 'UPDATE users SET name = ?, email = ?, phone = ?, role = ?, client_id = ?, active = ? WHERE id = ?',
+    b.name ?? u.name, (b.email ?? u.email).trim().toLowerCase(), b.phone ?? u.phone, role,
+    role === 'client' ? (b.client_id ?? u.client_id) : null, b.active === undefined ? u.active : (b.active ? 1 : 0), id);
+  if (b.password) {
+    if (b.password.length < 8) fail(400, 'Password must be at least 8 characters.');
+    await run(c.env.DB, 'UPDATE users SET password_hash = ? WHERE id = ?', await hashPassword(b.password), id);
+    await run(c.env.DB, 'DELETE FROM sessions WHERE user_id = ?', id);
+  }
+  if (b.active === false) await run(c.env.DB, 'DELETE FROM sessions WHERE user_id = ?', id);
+  return c.json({ ok: true });
+});
+
+app.delete('/api/users/:id', adminOnly, async (c) => {
+  const id = Number(c.req.param('id'));
+  if (id === c.get('user').id) fail(400, 'You cannot delete your own account.');
+  await run(c.env.DB, 'DELETE FROM users WHERE id = ?', id);
+  return c.json({ ok: true });
+});
+
+// ---------------------------------------------------------------- settings
+app.get('/api/settings', staffOnly, async (c) => c.json(await getSettings(c.env.DB)));
+
+app.put('/api/settings/:key', adminOnly, async (c) => {
+  const key = c.req.param('key');
+  if (!(key in DEFAULT_SETTINGS)) fail(400, 'Unknown settings section.');
+  const value = await c.req.json();
+  await run(c.env.DB, 'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+    key, JSON.stringify(value));
+  return c.json(await getSettings(c.env.DB));
+});
+
+// ---------------------------------------------------------------- lookups
+app.get('/api/lookups', staffOnly, async (c) => {
+  const db = c.env.DB;
+  const [clients, projects, users, categories, services, custom_fields] = await Promise.all([
+    all(db, 'SELECT id, name, contact_person, phone, email, state, city FROM clients ORDER BY name'),
+    all(db, 'SELECT id, name, client_id, status, color FROM projects ORDER BY name'),
+    all(db, "SELECT id, name, role FROM users WHERE active = 1 AND role IN ('admin','staff') ORDER BY name"),
+    all(db, 'SELECT * FROM categories ORDER BY module, sort, name'),
+    all(db, 'SELECT * FROM services ORDER BY kind, id'),
+    all(db, 'SELECT * FROM custom_fields ORDER BY module, sort, id'),
+  ]);
+  return c.json({ clients, projects, users, categories, services, custom_fields });
+});
+
+// ---------------------------------------------------------------- generic CRUD
+const RESOURCES = {
+  clients: {
+    alias: 'c',
+    cols: ['name', 'contact_person', 'phone', 'email', 'address', 'city', 'state', 'pincode', 'gstin', 'category_id', 'notes', 'extra'],
+    required: ['name'],
+    list: `SELECT c.*, cat.name category_name, cat.color category_color,
+             (SELECT COUNT(*) FROM projects p WHERE p.client_id = c.id AND p.status IN ${ACTIVE_PROJECT}) active_projects,
+             (SELECT COALESCE(SUM(d.total),0) FROM documents d WHERE d.client_id = c.id AND d.type='invoice' AND d.status NOT IN ('draft','cancelled')) billed,
+             (SELECT COALESCE(SUM(p.amount),0) FROM payments p WHERE p.client_id = c.id AND p.direction='in') received
+           FROM clients c LEFT JOIN categories cat ON cat.id = c.category_id`,
+    order: 'c.name',
+  },
+  leads: {
+    alias: 'l',
+    cols: ['name', 'company', 'phone', 'email', 'city', 'source_id', 'service_interest', 'status', 'value', 'follow_up_date', 'owner_id', 'client_id', 'notes', 'extra'],
+    required: ['name'],
+    touch: true,
+    list: `SELECT l.*, cat.name source_name, cat.color source_color, u.name owner_name
+           FROM leads l LEFT JOIN categories cat ON cat.id = l.source_id LEFT JOIN users u ON u.id = l.owner_id`,
+    order: 'l.updated_at DESC',
+  },
+  projects: {
+    alias: 'p',
+    cols: ['name', 'client_id', 'status', 'start_date', 'end_date', 'budget', 'description', 'color', 'extra'],
+    required: ['name'],
+    list: `SELECT p.*, cl.name client_name,
+             (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id) task_count,
+             (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.status = 'done') done_count,
+             (SELECT COALESCE(AVG(CASE WHEN t.status='done' THEN 100 ELSE t.progress END),0) FROM tasks t WHERE t.project_id = p.id) progress
+           FROM projects p LEFT JOIN clients cl ON cl.id = p.client_id`,
+    order: "CASE p.status WHEN 'active' THEN 0 WHEN 'planning' THEN 1 WHEN 'on_hold' THEN 2 ELSE 3 END, p.end_date",
+  },
+  tasks: {
+    alias: 't',
+    cols: ['title', 'description', 'project_id', 'assignee_id', 'category_id', 'status', 'priority', 'start_date', 'due_date', 'progress', 'completed_at', 'client_visible', 'sort', 'extra'],
+    required: ['title'],
+    list: `SELECT t.*, p.name project_name, p.color project_color, p.client_id, cl.name client_name,
+             u.name assignee_name, cat.name category_name, cat.color category_color
+           FROM tasks t LEFT JOIN projects p ON p.id = t.project_id LEFT JOIN clients cl ON cl.id = p.client_id
+           LEFT JOIN users u ON u.id = t.assignee_id LEFT JOIN categories cat ON cat.id = t.category_id`,
+    order: "CASE t.status WHEN 'done' THEN 1 ELSE 0 END, t.due_date IS NULL, t.due_date, t.sort",
+    before: (row, old) => {
+      if (row.status === 'done' && (!old || old.status !== 'done')) {
+        row.completed_at = row.completed_at || today();
+        row.progress = 100;
+      } else if (row.status && row.status !== 'done') {
+        row.completed_at = null;
+        if (Number(row.progress) === 100) row.progress = 90;
+      }
+    },
+  },
+  services: {
+    alias: 's',
+    cols: ['name', 'description', 'kind', 'sac', 'market_price', 'price', 'gst_rate', 'category_id', 'active'],
+    required: ['name'],
+    list: 'SELECT s.*, cat.name category_name FROM services s LEFT JOIN categories cat ON cat.id = s.category_id',
+    order: 's.kind, s.id',
+  },
+  categories: {
+    alias: 'c',
+    cols: ['module', 'name', 'color', 'sort'],
+    required: ['module', 'name'],
+    list: 'SELECT * FROM categories c',
+    order: 'c.module, c.sort, c.name',
+  },
+  custom_fields: {
+    alias: 'f',
+    cols: ['module', 'label', 'type', 'options', 'required', 'sort'],
+    required: ['module', 'label'],
+    list: 'SELECT * FROM custom_fields f',
+    order: 'f.module, f.sort, f.id',
+  },
+  expenses: {
+    alias: 'e',
+    cols: ['date', 'category_id', 'vendor', 'description', 'amount', 'gst_amount', 'mode', 'paid', 'project_id', 'reference', 'extra'],
+    required: ['date', 'amount'],
+    number: 'expense',
+    list: `SELECT e.*, cat.name category_name, cat.color category_color, p.name project_name
+           FROM expenses e LEFT JOIN categories cat ON cat.id = e.category_id LEFT JOIN projects p ON p.id = e.project_id`,
+    order: 'e.date DESC, e.id DESC',
+  },
+  subscriptions: {
+    alias: 's',
+    cols: ['client_id', 'service_id', 'name', 'amount', 'market_price', 'billing_cycle', 'start_date', 'next_due_date', 'min_months', 'status', 'notes', 'extra'],
+    required: ['client_id', 'name', 'amount', 'start_date'],
+    list: `SELECT s.*, cl.name client_name, cl.phone client_phone, cl.email client_email,
+             (SELECT COUNT(*) FROM subscription_invoices si WHERE si.subscription_id = s.id) invoices_count
+           FROM subscriptions s LEFT JOIN clients cl ON cl.id = s.client_id`,
+    order: "CASE s.status WHEN 'active' THEN 0 WHEN 'paused' THEN 1 ELSE 2 END, s.next_due_date",
+    before: (row, old) => { if (!old && !row.next_due_date) row.next_due_date = row.start_date; },
+  },
+};
+
+const META_TABLES = ['services', 'categories', 'custom_fields'];
+
+function cleanRow(cfg, body) {
+  const row = {};
+  for (const k of cfg.cols) {
+    if (!(k in body)) continue;
+    let v = body[k];
+    if (k === 'extra') v = JSON.stringify(v && typeof v === 'object' ? v : {});
+    else if (v === '' || v === undefined) v = null;
+    else if (typeof v === 'boolean') v = v ? 1 : 0;
+    row[k] = v;
+  }
+  return row;
+}
+
+const parseExtra = (r) => (r && typeof r.extra === 'string' ? { ...r, extra: JSON.parse(r.extra || '{}') } : r);
+
+for (const [name, cfg] of Object.entries(RESOURCES)) {
+  const alias = cfg.alias;
+  const writeGuard = META_TABLES.includes(name) ? adminOnly : staffOnly;
+
+  app.get(`/api/${name}`, staffOnly, async (c) => {
+    const rows = await all(c.env.DB, `${cfg.list} ORDER BY ${cfg.order}`);
+    return c.json(rows.map(parseExtra));
+  });
+
+  app.get(`/api/${name}/:id`, staffOnly, async (c) => {
+    const row = await first(c.env.DB, `${cfg.list} WHERE ${alias}.id = ?`, c.req.param('id'));
+    if (!row) fail(404, 'Not found.');
+    return c.json(parseExtra(row));
+  });
+
+  app.post(`/api/${name}`, writeGuard, async (c) => {
+    const body = await c.req.json();
+    const row = cleanRow(cfg, body);
+    for (const req of cfg.required) if (row[req] === null || row[req] === undefined) fail(400, `Please fill in ${req.replace('_id', '').replace('_', ' ')}.`);
+    cfg.before?.(row, null);
+    if (cfg.number) row.number = await nextNumber(c.env.DB, cfg.number, row.date);
+    const keys = Object.keys(row);
+    const r = await run(c.env.DB, `INSERT INTO ${name} (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`, ...keys.map((k) => row[k]));
+    const created = await first(c.env.DB, `${cfg.list} WHERE ${alias}.id = ?`, r.meta.last_row_id);
+    return c.json(parseExtra(created));
+  });
+
+  app.put(`/api/${name}/:id`, writeGuard, async (c) => {
+    const id = c.req.param('id');
+    const old = await first(c.env.DB, `SELECT * FROM ${name} WHERE id = ?`, id);
+    if (!old) fail(404, 'Not found.');
+    const row = cleanRow(cfg, await c.req.json());
+    cfg.before?.(row, old);
+    if (cfg.touch) row.updated_at = new Date().toISOString().replace('T', ' ').slice(0, 19);
+    const keys = Object.keys(row);
+    if (keys.length) await run(c.env.DB, `UPDATE ${name} SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, ...keys.map((k) => row[k]), id);
+    return c.json(parseExtra(await first(c.env.DB, `${cfg.list} WHERE ${alias}.id = ?`, id)));
+  });
+
+  app.delete(`/api/${name}/:id`, writeGuard, async (c) => {
+    await run(c.env.DB, `DELETE FROM ${name} WHERE id = ?`, c.req.param('id'));
+    return c.json({ ok: true });
+  });
+}
+
+// ---------------------------------------------------------------- lead extras
+app.get('/api/leads/:id/activities', staffOnly, async (c) => c.json(await all(c.env.DB,
+  `SELECT a.*, u.name user_name FROM lead_activities a LEFT JOIN users u ON u.id = a.user_id
+   WHERE a.lead_id = ? ORDER BY a.created_at DESC, a.id DESC`, c.req.param('id'))));
+
+app.post('/api/leads/:id/activities', staffOnly, async (c) => {
+  const { kind, body } = await c.req.json();
+  if (!body) fail(400, 'Write a note first.');
+  await run(c.env.DB, 'INSERT INTO lead_activities (lead_id, kind, body, user_id) VALUES (?, ?, ?, ?)',
+    c.req.param('id'), kind || 'note', body, c.get('user').id);
+  await run(c.env.DB, "UPDATE leads SET updated_at = datetime('now') WHERE id = ?", c.req.param('id'));
+  return c.json({ ok: true });
+});
+
+// Convert a lead into a client (and mark it won)
+app.post('/api/leads/:id/convert', staffOnly, async (c) => {
+  const db = c.env.DB;
+  const lead = await first(db, 'SELECT * FROM leads WHERE id = ?', c.req.param('id'));
+  if (!lead) fail(404, 'Lead not found.');
+  let clientId = lead.client_id;
+  if (!clientId) {
+    const r = await run(db, 'INSERT INTO clients (name, contact_person, phone, email, city, is_demo) VALUES (?, ?, ?, ?, ?, ?)',
+      lead.company || lead.name, lead.company ? lead.name : null, lead.phone, lead.email, lead.city, lead.is_demo);
+    clientId = r.meta.last_row_id;
+  }
+  await run(db, "UPDATE leads SET client_id = ?, status = 'won', updated_at = datetime('now') WHERE id = ?", clientId, lead.id);
+  await run(db, "INSERT INTO lead_activities (lead_id, kind, body, user_id, is_demo) VALUES (?, 'status', 'Converted to client', ?, ?)", lead.id, c.get('user').id, lead.is_demo);
+  return c.json({ client_id: clientId });
+});
+
+// ---------------------------------------------------------------- documents
+const DOC_SELECT = `SELECT d.*, cl.name client_name, cl.phone client_phone, cl.email client_email,
+    (SELECT COALESCE(SUM(p.amount),0) FROM payments p WHERE p.document_id = d.id AND p.direction = 'in') paid
+  FROM documents d LEFT JOIN clients cl ON cl.id = d.client_id`;
+
+function docStatus(d) {
+  const t = today();
+  if (d.type === 'invoice') {
+    if (['draft', 'cancelled'].includes(d.status)) return d.status;
+    if (d.paid >= d.total - 0.5) return 'paid';
+    if (d.due_date && d.due_date < t) return 'overdue';
+    if (d.paid > 0) return 'partial';
+    return 'unpaid';
+  }
+  if (d.type === 'quotation' && d.status === 'sent' && d.due_date && d.due_date < t) return 'expired';
+  return d.status;
+}
+const decorate = (d) => ({ ...parseExtra(d), items: JSON.parse(d.items || '[]'), state: docStatus(d), balance: r2(d.total - (d.paid || 0)) });
+
+app.get('/api/documents', staffOnly, async (c) => {
+  const type = c.req.query('type');
+  const rows = type
+    ? await all(c.env.DB, `${DOC_SELECT} WHERE d.type = ? ORDER BY d.date DESC, d.id DESC`, type)
+    : await all(c.env.DB, `${DOC_SELECT} ORDER BY d.date DESC, d.id DESC`);
+  return c.json(rows.map(decorate));
+});
+
+async function fullDoc(db, where, arg) {
+  const d = await first(db, `${DOC_SELECT} WHERE ${where}`, arg);
+  if (!d) return null;
+  const [client, payments, source, children] = await Promise.all([
+    d.client_id ? first(db, 'SELECT * FROM clients WHERE id = ?', d.client_id) : null,
+    all(db, "SELECT id, number, date, amount, mode, reference, share_token FROM payments WHERE document_id = ? AND direction = 'in' ORDER BY date", d.id),
+    d.source_id ? first(db, 'SELECT id, type, number FROM documents WHERE id = ?', d.source_id) : null,
+    all(db, 'SELECT id, type, number FROM documents WHERE source_id = ?', d.id),
+  ]);
+  return { ...decorate(d), client, payments, source, children };
+}
+
+app.get('/api/documents/:id', staffOnly, async (c) => {
+  const d = await fullDoc(c.env.DB, 'd.id = ?', c.req.param('id'));
+  if (!d) fail(404, 'Document not found.');
+  return c.json(d);
+});
+
+const DOC_STATUSES = {
+  quotation: ['draft', 'sent', 'accepted', 'declined'],
+  sale_order: ['draft', 'confirmed', 'invoiced', 'cancelled'],
+  invoice: ['draft', 'sent', 'cancelled'],
+};
+
+function docRow(b) {
+  const t = computeTotals(b);
+  return {
+    client_id: b.client_id || null, project_id: b.project_id || null, date: b.date || today(), due_date: b.due_date || null,
+    title: b.title || null, attn: b.attn || null, items: JSON.stringify(t.items), apply_gst: b.apply_gst ? 1 : 0,
+    gst_mode: b.gst_mode === 'inter' ? 'inter' : 'intra', discount: t.discount, subtotal: t.subtotal,
+    tax_total: t.tax_total, round_off: t.round_off, total: t.total, package_note: b.package_note || null,
+    notes: b.notes || null, terms: b.terms ?? null, extra: JSON.stringify(b.extra || {}),
+  };
+}
+
+async function insertDoc(db, type, b, userId, extra = {}) {
+  const row = { ...docRow(b), type, number: await nextNumber(db, type, b.date || today()), status: b.status || 'draft',
+    share_token: randomToken(16), created_by: userId, source_id: b.source_id || null, ...extra };
+  if (!DOC_STATUSES[type].includes(row.status)) row.status = 'draft';
+  const keys = Object.keys(row);
+  const r = await run(db, `INSERT INTO documents (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`, ...keys.map((k) => row[k]));
+  return r.meta.last_row_id;
+}
+
+app.post('/api/documents', staffOnly, async (c) => {
+  const b = await c.req.json();
+  if (!DOC_STATUSES[b.type]) fail(400, 'Unknown document type.');
+  if (!b.client_id) fail(400, 'Choose a client.');
+  if (!b.items?.length) fail(400, 'Add at least one item.');
+  const id = await insertDoc(c.env.DB, b.type, b, c.get('user').id);
+  return c.json(await fullDoc(c.env.DB, 'd.id = ?', id));
+});
+
+app.put('/api/documents/:id', staffOnly, async (c) => {
+  const id = c.req.param('id');
+  const old = await first(c.env.DB, 'SELECT * FROM documents WHERE id = ?', id);
+  if (!old) fail(404, 'Document not found.');
+  const b = await c.req.json();
+  const row = { ...docRow({ ...JSON.parse(JSON.stringify({ ...old, items: JSON.parse(old.items), extra: JSON.parse(old.extra || '{}') })), ...b }) };
+  if (b.status && DOC_STATUSES[old.type].includes(b.status)) row.status = b.status;
+  row.updated_at = new Date().toISOString().replace('T', ' ').slice(0, 19);
+  const keys = Object.keys(row);
+  await run(c.env.DB, `UPDATE documents SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, ...keys.map((k) => row[k]), id);
+  return c.json(await fullDoc(c.env.DB, 'd.id = ?', id));
+});
+
+app.delete('/api/documents/:id', staffOnly, async (c) => {
+  const id = c.req.param('id');
+  const paid = await first(c.env.DB, 'SELECT COUNT(*) n FROM payments WHERE document_id = ?', id);
+  if (paid.n) fail(409, 'This invoice has payments recorded. Delete the payments first, or cancel the invoice instead.');
+  await run(c.env.DB, 'DELETE FROM documents WHERE id = ?', id);
+  return c.json({ ok: true });
+});
+
+app.post('/api/documents/:id/sent', staffOnly, async (c) => {
+  const id = c.req.param('id');
+  await run(c.env.DB, `UPDATE documents SET sent_at = datetime('now'),
+     status = CASE WHEN status = 'draft' THEN (CASE type WHEN 'sale_order' THEN 'confirmed' ELSE 'sent' END) ELSE status END WHERE id = ?`, id);
+  return c.json(await fullDoc(c.env.DB, 'd.id = ?', id));
+});
+
+// Quotation -> Sale Order -> Invoice
+app.post('/api/documents/:id/convert', staffOnly, async (c) => {
+  const db = c.env.DB;
+  const { to } = await c.req.json();
+  const src = await first(db, 'SELECT * FROM documents WHERE id = ?', c.req.param('id'));
+  if (!src) fail(404, 'Document not found.');
+  if (!DOC_STATUSES[to] || to === src.type) fail(400, 'Choose what to convert into.');
+  const s = await getSettings(db);
+  const date = today();
+  const due = to === 'invoice' ? addDays(date, Number(s.documents.invoice_due_days) || 7) : null;
+  const id = await insertDoc(db, to, {
+    ...src, items: JSON.parse(src.items), extra: { ...JSON.parse(src.extra || '{}'), show_savings: false, hide_total: false }, date, due_date: due, status: 'draft',
+    terms: s.terms[to], source_id: src.id, apply_gst: s.gst.registered ? 1 : src.apply_gst,
+  }, c.get('user').id, { is_demo: src.is_demo });
+  const newStatus = src.type === 'quotation' ? 'accepted' : src.type === 'sale_order' && to === 'invoice' ? 'invoiced' : src.status;
+  await run(db, 'UPDATE documents SET status = ? WHERE id = ?', newStatus, src.id);
+  return c.json({ id });
+});
+
+// ---------------------------------------------------------------- payments in / out
+const PAY_SELECT = `SELECT p.*, cl.name client_name, cl.phone client_phone, cl.email client_email, d.number document_number,
+    cat.name category_name, cat.color category_color
+  FROM payments p LEFT JOIN clients cl ON cl.id = p.client_id LEFT JOIN documents d ON d.id = p.document_id
+  LEFT JOIN categories cat ON cat.id = p.category_id`;
+
+app.get('/api/payments', staffOnly, async (c) => {
+  const dir = c.req.query('direction');
+  const rows = dir
+    ? await all(c.env.DB, `${PAY_SELECT} WHERE p.direction = ? ORDER BY p.date DESC, p.id DESC`, dir)
+    : await all(c.env.DB, `${PAY_SELECT} ORDER BY p.date DESC, p.id DESC`);
+  return c.json(rows.map(parseExtra));
+});
+
+app.get('/api/payments/:id', staffOnly, async (c) => {
+  const p = await first(c.env.DB, `${PAY_SELECT} WHERE p.id = ?`, c.req.param('id'));
+  if (!p) fail(404, 'Payment not found.');
+  return c.json(parseExtra(p));
+});
+
+const PAY_COLS = ['date', 'client_id', 'party', 'document_id', 'expense_id', 'amount', 'mode', 'reference', 'category_id', 'notes', 'extra'];
+
+async function payRow(db, b) {
+  const row = cleanRow({ cols: PAY_COLS }, b);
+  if (!(Number(row.amount) > 0)) fail(400, 'Enter an amount greater than zero.');
+  if (row.document_id) {
+    const d = await first(db, 'SELECT client_id FROM documents WHERE id = ?', row.document_id);
+    if (d) row.client_id = d.client_id;
+  }
+  return row;
+}
+
+app.post('/api/payments', staffOnly, async (c) => {
+  const b = await c.req.json();
+  if (!['in', 'out'].includes(b.direction)) fail(400, 'Choose Payment In or Payment Out.');
+  const row = await payRow(c.env.DB, b);
+  row.date = row.date || today();
+  row.direction = b.direction;
+  row.number = await nextNumber(c.env.DB, b.direction === 'in' ? 'payment_in' : 'payment_out', row.date);
+  row.share_token = randomToken(16);
+  const keys = Object.keys(row);
+  const r = await run(c.env.DB, `INSERT INTO payments (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`, ...keys.map((k) => row[k]));
+  return c.json(parseExtra(await first(c.env.DB, `${PAY_SELECT} WHERE p.id = ?`, r.meta.last_row_id)));
+});
+
+app.put('/api/payments/:id', staffOnly, async (c) => {
+  const id = c.req.param('id');
+  const row = await payRow(c.env.DB, await c.req.json());
+  const keys = Object.keys(row);
+  await run(c.env.DB, `UPDATE payments SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, ...keys.map((k) => row[k]), id);
+  return c.json(parseExtra(await first(c.env.DB, `${PAY_SELECT} WHERE p.id = ?`, id)));
+});
+
+app.delete('/api/payments/:id', staffOnly, async (c) => {
+  await run(c.env.DB, 'DELETE FROM payments WHERE id = ?', c.req.param('id'));
+  return c.json({ ok: true });
+});
+
+// ---------------------------------------------------------------- subscriptions billing
+async function invoiceSubscription(db, sub, userId) {
+  const s = await getSettings(db);
+  const date = today();
+  const periodEnd = addDays(addMonths(sub.next_due_date, sub.billing_cycle), -1);
+  const fmt = (d) => new Date(d + 'T00:00:00Z').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+  const client = await first(db, 'SELECT state FROM clients WHERE id = ?', sub.client_id);
+  const id = await insertDoc(db, 'invoice', {
+    client_id: sub.client_id, date, due_date: addDays(date, Number(s.documents.invoice_due_days) || 7),
+    title: 'Monthly services', apply_gst: s.gst.registered ? 1 : 0,
+    gst_mode: client?.state && client.state !== s.business.state ? 'inter' : 'intra',
+    items: [{ name: sub.name, description: `Service period ${fmt(sub.next_due_date)} – ${fmt(periodEnd)}`, kind: 'monthly',
+      sac: s.gst.sac, qty: sub.billing_cycle, market_price: sub.market_price, rate: sub.amount, gst_rate: s.gst.default_rate }],
+    terms: s.terms.invoice,
+  }, userId, { is_demo: sub.is_demo });
+  await run(db, 'INSERT INTO subscription_invoices (subscription_id, document_id, period_start) VALUES (?, ?, ?)', sub.id, id, sub.next_due_date);
+  await run(db, 'UPDATE subscriptions SET next_due_date = ? WHERE id = ?', addMonths(sub.next_due_date, sub.billing_cycle), sub.id);
+  return id;
+}
+
+app.post('/api/subscriptions/:id/invoice', staffOnly, async (c) => {
+  const sub = await first(c.env.DB, 'SELECT * FROM subscriptions WHERE id = ?', c.req.param('id'));
+  if (!sub) fail(404, 'Subscription not found.');
+  if (sub.status !== 'active') fail(400, 'Only active subscriptions can be billed.');
+  return c.json({ id: await invoiceSubscription(c.env.DB, sub, c.get('user').id) });
+});
+
+app.post('/api/subscriptions/bill-due', staffOnly, async (c) => {
+  const due = await all(c.env.DB, "SELECT * FROM subscriptions WHERE status = 'active' AND next_due_date <= ?", today());
+  const ids = [];
+  for (const sub of due) ids.push(await invoiceSubscription(c.env.DB, sub, c.get('user').id));
+  return c.json({ created: ids.length, ids });
+});
+
+app.get('/api/subscriptions/:id/invoices', staffOnly, async (c) => c.json((await all(c.env.DB,
+  `${DOC_SELECT} JOIN subscription_invoices si ON si.document_id = d.id WHERE si.subscription_id = ? ORDER BY d.date DESC`,
+  c.req.param('id'))).map(decorate)));
+
+// ---------------------------------------------------------------- dashboard
+app.get('/api/dashboard', staffOnly, async (c) => {
+  const db = c.env.DB;
+  const t = today();
+  const monthStart = t.slice(0, 8) + '01';
+  const sixAgo = addMonths(monthStart, -5);
+  const [invoices, inMonth, outMonth, expMonth, subs, leads, tasks, payIn, payOut, exps, renewals, followUps, projects, recentDocs] = await Promise.all([
+    all(db, `${DOC_SELECT} WHERE d.type = 'invoice' AND d.status NOT IN ('draft','cancelled')`),
+    first(db, "SELECT COALESCE(SUM(amount),0) v FROM payments WHERE direction='in' AND date >= ?", monthStart),
+    first(db, "SELECT COALESCE(SUM(amount),0) v FROM payments WHERE direction='out' AND date >= ?", monthStart),
+    first(db, 'SELECT COALESCE(SUM(amount),0) v FROM expenses WHERE date >= ?', monthStart),
+    first(db, "SELECT COALESCE(SUM(amount),0) mrr, COUNT(*) n FROM subscriptions WHERE status='active'"),
+    all(db, 'SELECT status, COUNT(*) n, COALESCE(SUM(value),0) v FROM leads GROUP BY status'),
+    first(db, `SELECT SUM(status != 'done') open, SUM(status != 'done' AND due_date < ?) overdue, SUM(status = 'done' AND completed_at >= ?) done_month FROM tasks`, t, monthStart),
+    all(db, "SELECT substr(date,1,7) m, SUM(amount) v FROM payments WHERE direction='in' AND date >= ? GROUP BY m", sixAgo),
+    all(db, "SELECT substr(date,1,7) m, SUM(amount) v FROM payments WHERE direction='out' AND date >= ? GROUP BY m", sixAgo),
+    all(db, 'SELECT substr(date,1,7) m, SUM(amount) v FROM expenses WHERE date >= ? GROUP BY m', sixAgo),
+    all(db, `SELECT s.*, cl.name client_name FROM subscriptions s JOIN clients cl ON cl.id = s.client_id
+             WHERE s.status = 'active' AND s.next_due_date <= ? ORDER BY s.next_due_date LIMIT 8`, addDays(t, 14)),
+    all(db, `SELECT id, name, company, phone, follow_up_date, status FROM leads
+             WHERE status NOT IN ('won','lost') AND follow_up_date IS NOT NULL AND follow_up_date <= ? ORDER BY follow_up_date LIMIT 8`, addDays(t, 3)),
+    all(db, `${RESOURCES.projects.list} WHERE p.status IN ${ACTIVE_PROJECT} ORDER BY p.end_date LIMIT 6`),
+    all(db, `${DOC_SELECT} ORDER BY d.created_at DESC, d.id DESC LIMIT 6`),
+  ]);
+  const inv = invoices.map(decorate);
+  const months = [];
+  for (let i = 0; i < 6; i++) {
+    const m = addMonths(sixAgo, i).slice(0, 7);
+    const get = (arr) => arr.find((r) => r.m === m)?.v || 0;
+    months.push({ month: m, income: r2(get(payIn)), outflow: r2(get(payOut) + get(exps)) });
+  }
+  const openLeads = leads.filter((l) => !['won', 'lost'].includes(l.status));
+  return c.json({
+    receivable: r2(inv.reduce((s, d) => s + Math.max(0, d.balance), 0)),
+    overdue: r2(inv.filter((d) => d.state === 'overdue').reduce((s, d) => s + d.balance, 0)),
+    overdue_count: inv.filter((d) => d.state === 'overdue').length,
+    collected_month: r2(inMonth.v),
+    spent_month: r2(outMonth.v + expMonth.v),
+    mrr: r2(subs.mrr), subs_active: subs.n,
+    leads_open: openLeads.reduce((s, l) => s + l.n, 0),
+    pipeline_value: r2(openLeads.reduce((s, l) => s + l.v, 0)),
+    lead_funnel: leads,
+    tasks_open: tasks.open || 0, tasks_overdue: tasks.overdue || 0, tasks_done_month: tasks.done_month || 0,
+    months, renewals, followUps, projects, recentDocs: recentDocs.map(decorate),
+  });
+});
+
+// ---------------------------------------------------------------- demo data (admin)
+app.get('/api/admin/demo', adminOnly, async (c) => c.json(await demoCounts(c.env.DB)));
+app.post('/api/admin/demo/load', adminOnly, async (c) => { await seedBasics(c.env.DB); await loadDemo(c.env.DB); return c.json(await demoCounts(c.env.DB)); });
+app.post('/api/admin/demo/clear', adminOnly, async (c) => { await clearDemo(c.env.DB); return c.json(await demoCounts(c.env.DB)); });
+
+// ---------------------------------------------------------------- client portal
+app.get('/api/portal', requireRole('client'), async (c) => {
+  const db = c.env.DB;
+  const u = c.get('user');
+  const s = await getSettings(db);
+  if (!s.portal.enabled || !(await clientHasActiveProject(db, u.client_id))) fail(403, 'Your portal opens while you have an active project with us.');
+  const [client, projects, tasks, documents, payments, subscriptions] = await Promise.all([
+    first(db, 'SELECT id, name, contact_person, phone, email, city FROM clients WHERE id = ?', u.client_id),
+    all(db, `${RESOURCES.projects.list} WHERE p.client_id = ? AND p.status != 'cancelled' ORDER BY p.start_date`, u.client_id),
+    s.portal.show_tasks ? all(db, `SELECT t.id, t.title, t.description, t.project_id, t.status, t.start_date, t.due_date, t.progress, t.completed_at
+      FROM tasks t JOIN projects p ON p.id = t.project_id WHERE p.client_id = ? AND t.client_visible = 1 ORDER BY t.start_date, t.sort`, u.client_id) : [],
+    s.portal.show_documents ? all(db, `${DOC_SELECT} WHERE d.client_id = ? AND d.status != 'draft' ORDER BY d.date DESC`, u.client_id) : [],
+    all(db, "SELECT id, number, date, amount, mode, share_token FROM payments WHERE client_id = ? AND direction = 'in' ORDER BY date DESC", u.client_id),
+    all(db, "SELECT id, name, amount, billing_cycle, next_due_date, status FROM subscriptions WHERE client_id = ? AND status != 'cancelled'", u.client_id),
+  ]);
+  return c.json({ client, projects, tasks, documents: documents.map(decorate), payments, subscriptions,
+    business: { name: s.business.name, phone: s.business.phone, email: s.business.email, website: s.business.website } });
+});
+
+// ---------------------------------------------------------------- public share links
+function publicSettings(s) {
+  return { business: s.business, gst: s.gst, bank: s.bank };
+}
+
+app.get('/api/public/documents/:token', async (c) => {
+  const d = await fullDoc(c.env.DB, 'd.share_token = ?', c.req.param('token'));
+  if (!d || d.status === 'draft') fail(404, 'This document is not available.');
+  return c.json({ doc: d, settings: publicSettings(await getSettings(c.env.DB)) });
+});
+
+app.get('/api/public/receipts/:token', async (c) => {
+  const p = await first(c.env.DB, `${PAY_SELECT} WHERE p.share_token = ? AND p.direction = 'in'`, c.req.param('token'));
+  if (!p) fail(404, 'This receipt is not available.');
+  const client = p.client_id ? await first(c.env.DB, 'SELECT * FROM clients WHERE id = ?', p.client_id) : null;
+  return c.json({ payment: { ...parseExtra(p), client }, settings: publicSettings(await getSettings(c.env.DB)) });
+});
+
+app.all('/api/*', (c) => c.json({ error: 'Not found.' }, 404));
+
+export default {
+  fetch: app.fetch,
+  // Optional daily job (see wrangler.jsonc "triggers"): drafts invoices for subscriptions that are due.
+  async scheduled(_event, env) {
+    const s = await getSettings(env.DB);
+    if (!s.automation.auto_draft_subscriptions) return;
+    const due = await all(env.DB, "SELECT * FROM subscriptions WHERE status = 'active' AND next_due_date <= ?", today());
+    for (const sub of due) await invoiceSubscription(env.DB, sub, null);
+  },
+};
