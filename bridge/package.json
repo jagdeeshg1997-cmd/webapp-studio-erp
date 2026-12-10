@@ -1,0 +1,9 @@
+{
+  "name": "webapp-studio-whatsapp-helper",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Sends Webapp Studio ERP invoice PDFs from your linked WhatsApp number",
+  "main": "helper.js",
+  "scripts": { "start": "node helper.js", "dry": "WA_DRY_RUN=1 node helper.js" },
+  "dependencies": { "baileys": "7.1.0", "pino": "^9.0.0" }
+}

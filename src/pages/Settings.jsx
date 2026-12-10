@@ -5,6 +5,7 @@ import { api } from '../lib/api.js';
 import { shortDate } from '../lib/format.js';
 import { Button, Card, Field, Switch, Loading, Badge, Modal, ColorPicker, useUi, Avatar, label } from '../components/ui.jsx';
 import { fyStartYear } from '../../shared/calc.js';
+import { WhatsAppPanel, useSendingStatus } from '../components/Sending.jsx';
 
 const TABS = [
   { id: 'business', label: 'Business', icon: Building2 },
@@ -12,7 +13,7 @@ const TABS = [
   { id: 'numbering', label: 'Numbering', icon: Hash },
   { id: 'bank', label: 'Bank & UPI', icon: Landmark },
   { id: 'documents', label: 'Documents', icon: FileText },
-  { id: 'sharing', label: 'Sharing', icon: Share2 },
+  { id: 'sending', label: 'WhatsApp & Email', icon: Share2 },
   { id: 'categories', label: 'Categories', icon: Tags },
   { id: 'fields', label: 'Custom fields', icon: SlidersHorizontal },
   { id: 'users', label: 'Users & access', icon: Users },
@@ -39,9 +40,7 @@ export default function Settings({ tab = 'business' }) {
         ['account_name', 'Account name'], ['bank_name', 'Bank name'], ['account_no', 'Account number'], ['ifsc', 'IFSC'], ['branch', 'Branch'], ['upi_id', 'UPI ID (e.g. webappstudio@okaxis)'],
       ]} />}
       {tab === 'documents' && <DocumentSettings />}
-      {tab === 'sharing' && <SectionForm section="share" note="Placeholders: {client} {doc} {number} {total} {link}. You always see and can edit the message before anything is sent." fields={[
-        ['whatsapp_message', 'WhatsApp message', true, 'textarea'], ['email_subject', 'Email subject', true], ['email_body', 'Email body', true, 'textarea'],
-      ]} />}
+      {tab === 'sending' && <SendingSettings />}
       {tab === 'categories' && <Categories />}
       {tab === 'fields' && <CustomFields />}
       {tab === 'users' && <UsersAdmin />}
@@ -63,21 +62,22 @@ function useSection(section) {
   return [v, setV, save, busy];
 }
 
-function SectionForm({ section, fields, note }) {
+function SectionForm({ section, fields, note, bare }) {
   const [v, setV, save, busy] = useSection(section);
+  const Wrap = bare ? 'div' : Card;
   return (
-    <Card>
+    <Wrap>
       {note && <div className="alert info mb16">{note}</div>}
       <div className="form-grid">
         {fields.map(([k, lbl, full, type]) => (
           <Field key={k} label={lbl} className={full ? 'full' : ''}>
-            {type === 'textarea' ? <textarea className="textarea" rows={5} value={v[k] || ''} onChange={(e) => setV({ ...v, [k]: e.target.value })} />
+            {type === 'textarea' ? <textarea className="textarea" rows={9} value={v[k] || ''} onChange={(e) => setV({ ...v, [k]: e.target.value })} />
               : <input className="input" value={v[k] || ''} onChange={(e) => setV({ ...v, [k]: e.target.value })} />}
           </Field>
         ))}
       </div>
       <div className="row mt16" style={{ justifyContent: 'flex-end' }}><Button variant="primary" onClick={() => save()} loading={busy}>Save</Button></div>
-    </Card>
+    </Wrap>
   );
 }
 
@@ -363,5 +363,28 @@ function DemoData() {
         <span className="small muted">{data.total > 0 ? `${data.total} demo records in use.` : 'No demo data. The app holds only your own records.'}</span>
       </div>
     </Card>
+  );
+}
+
+function SendingSettings() {
+  const [status, reload] = useSendingStatus(5000);
+  return (
+    <div className="stack">
+      <Card title="WhatsApp" sub="Invoices, quotations and receipts go out as a PDF from your own WhatsApp number.">
+        <WhatsAppPanel status={status} reload={reload} />
+      </Card>
+      <Card title="Email" sub="PDFs are attached to the email.">
+        {status && !status.email.configured && <div className="alert warn mb16"><AlertTriangle /><div>Email sending needs the <b>RESEND_API_KEY</b> secret in Cloudflare. See the README under “Email sending”.</div></div>}
+        {status?.email.configured && <div className="alert info mb16">Email sending is set up.</div>}
+        <SectionForm section="email" fields={[['from_name', 'From name'], ['from_address', 'From address (must be on a domain verified in Resend)'], ['reply_to', 'Replies go to', true]]} bare />
+      </Card>
+      <Card title="Message templates" sub="Pre-filled in the Send window, where you can still edit them. Placeholders: {client} {number} {total} {balance} {due_date} {valid_until} {delivery} {payment_details} {owner} {phone}. A line is left out when its details are empty.">
+        <SectionForm section="share" bare fields={[
+          ['wa_invoice', 'WhatsApp: invoice', true, 'textarea'], ['wa_quotation', 'WhatsApp: quotation', true, 'textarea'],
+          ['wa_sale_order', 'WhatsApp: sale order', true, 'textarea'], ['wa_receipt', 'WhatsApp: payment receipt', true, 'textarea'],
+          ['email_subject', 'Email subject', true], ['email_body', 'Email message', true, 'textarea'],
+        ]} />
+      </Card>
+    </div>
   );
 }

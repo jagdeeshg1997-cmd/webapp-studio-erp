@@ -9,7 +9,7 @@
     "db:migrate:local": "wrangler d1 migrations apply webapp-studio-erp --local",
     "db:migrate:remote": "wrangler d1 migrations apply webapp-studio-erp --remote",
     "preview": "npm run build && wrangler dev",
-    "deploy": "npm run build && wrangler deploy"
+    "deploy": "npm run build && wrangler deploy && wrangler d1 migrations apply webapp-studio-erp --remote"
   },
   "dependencies": {
     "hono": "^4.13.24",

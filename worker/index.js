@@ -6,6 +6,7 @@ import { DEFAULT_SETTINGS, DEFAULT_CATEGORIES, DEFAULT_SERVICES } from './defaul
 import { computeTotals, r2 } from '../shared/calc.js';
 import { loadDemo, clearDemo, demoCounts } from './demo.js';
 import { seedRealData } from './realdata.js';
+import { registerSending } from './sending.js';
 
 const app = new Hono();
 const COOKIE = 'ws_session';
@@ -702,6 +703,8 @@ app.get('/api/public/receipts/:token', async (c) => {
   const client = p.client_id ? await first(c.env.DB, 'SELECT * FROM clients WHERE id = ?', p.client_id) : null;
   return c.json({ payment: { ...parseExtra(p), client }, settings: publicSettings(await getSettings(c.env.DB)) });
 });
+
+registerSending(app, { staffOnly, adminOnly, fail });
 
 app.all('/api/*', (c) => c.json({ error: 'Not found.' }, 404));
 

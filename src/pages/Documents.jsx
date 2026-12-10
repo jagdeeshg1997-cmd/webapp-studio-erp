@@ -8,6 +8,8 @@ import DocumentSheet from '../components/DocumentSheet.jsx';
 import ShareDialog from '../components/ShareDialog.jsx';
 import { PaymentForm } from './Payments.jsx';
 import { makePdf, downloadFile } from '../lib/pdf.js';
+import { messageVars } from '../lib/template.js';
+import { SendHistory } from '../components/Sending.jsx';
 import { DOC_LABELS } from '../../shared/calc.js';
 
 const STATE_TABS = {
@@ -93,6 +95,7 @@ export function DocumentView({ id }) {
   const [share, setShare] = useState(false);
   const [paying, setPaying] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [sentKey, setSentKey] = useState(0);
   const pdfRef = useRef(null);
   if (!doc) return <Loading />;
 
@@ -191,7 +194,8 @@ export function DocumentView({ id }) {
               </div>
             </Card>
           )}
-          {doc.state === 'draft' && <div className="alert info">This is a draft. The client link starts working once you send it or mark it as sent.</div>}
+          <SendHistory refType="document" refId={doc.id} reloadKey={sentKey} />
+          {doc.state === 'draft' && <div className="alert info">This is a draft. Press Send to deliver the PDF to the client on WhatsApp or email.</div>}
           {doc.due_date && doc.type === 'invoice' && doc.due_date < todayISO() && doc.state === 'overdue' && <div className="alert warn">Payment was due on {shortDate(doc.due_date)}.</div>}
         </div>
       </div>
@@ -201,8 +205,9 @@ export function DocumentView({ id }) {
       </div>
 
       {share && (
-        <ShareDialog kind={kind} number={doc.number} total={doc.type === 'invoice' ? Math.max(0, doc.balance) || doc.total : doc.total} client={doc.client} link={link}
-          getElement={() => pdfRef.current} templates={settings.share} onSent={markSent} onClose={() => { setShare(false); reload(); }} />
+        <ShareDialog refType="document" refId={doc.id} type={doc.type} number={doc.number} client={doc.client}
+          vars={messageVars({ doc, client: doc.client, settings })} getElement={() => pdfRef.current} settings={settings}
+          onSent={() => { setSentKey((k) => k + 1); reload(); }} onClose={() => setShare(false)} />
       )}
       {paying && <PaymentForm direction="in" initial={{ document_id: doc.id, client_id: doc.client_id, amount: Math.max(0, doc.balance), category_id: '' }}
         onClose={() => setPaying(false)} onSaved={() => reload()} />}

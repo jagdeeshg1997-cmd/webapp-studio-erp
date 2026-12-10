@@ -14,13 +14,13 @@
     {
       "binding": "DB",
       "database_name": "webapp-studio-erp",
-      "database_id": "REPLACE_WITH_YOUR_D1_DATABASE_ID",
+      // No database_id needed: wrangler creates the database on first deploy (automatic provisioning).
       "migrations_dir": "migrations"
     }
   ],
   // Daily at 07:00 IST. Only creates draft invoices if Settings → Documents → Automation is switched on.
   "triggers": { "crons": ["30 1 * * *"] },
-  // Uncomment and set your subdomain to serve the app there (the zone must be on Cloudflare):
-  // "routes": [{ "pattern": "erp.webappstudio.in", "custom_domain": true }],
+  // The app's address. Cloudflare creates the DNS record and certificate on deploy (webappstudio.in must be on this Cloudflare account).
+  "routes": [{ "pattern": "erp.webappstudio.in", "custom_domain": true }],
   "observability": { "enabled": true }
 }

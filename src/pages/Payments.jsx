@@ -9,6 +9,8 @@ import { ReceiptSheet } from '../components/DocumentSheet.jsx';
 import ShareDialog from '../components/ShareDialog.jsx';
 import { ScaledSheet } from './Documents.jsx';
 import { makePdf, downloadFile } from '../lib/pdf.js';
+import { messageVars } from '../lib/template.js';
+import { SendHistory } from '../components/Sending.jsx';
 import { Trash2 } from 'lucide-react';
 
 export const MODES = [{ value: 'upi', label: 'UPI' }, { value: 'bank', label: 'Bank transfer' }, { value: 'cash', label: 'Cash' }, { value: 'cheque', label: 'Cheque' }, { value: 'card', label: 'Card' }];
@@ -149,6 +151,7 @@ export function ReceiptView({ id }) {
   const [editing, setEditing] = useState(false);
   const [share, setShare] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [sentKey, setSentKey] = useState(0);
   const ref = useRef(null);
   if (!p) return <Loading />;
   const payment = { ...p, client };
@@ -168,10 +171,14 @@ export function ReceiptView({ id }) {
           <Button variant="primary" icon={Send} onClick={() => setShare(true)}>Send receipt</Button>
         </div>
       </div>
-      <div className="doc-stage"><div style={{ width: '100%', maxWidth: 794 }}><ScaledSheet><ReceiptSheet payment={payment} settings={settings} /></ScaledSheet></div></div>
+      <div className="doc-layout">
+        <div className="doc-stage"><div style={{ width: '100%', maxWidth: 794 }}><ScaledSheet><ReceiptSheet payment={payment} settings={settings} /></ScaledSheet></div></div>
+        <div className="stack"><SendHistory refType="receipt" refId={p.id} reloadKey={sentKey} /></div>
+      </div>
       <div className="print-area" style={{ position: 'fixed', left: -10000, top: 0 }} aria-hidden><div ref={ref}><ReceiptSheet payment={payment} settings={settings} /></div></div>
-      {share && <ShareDialog kind="Receipt" number={p.number} total={p.amount} client={client} link={`${window.location.origin}/share/r/${p.share_token}`}
-        getElement={() => ref.current} templates={settings.share} onClose={() => setShare(false)} />}
+      {share && <ShareDialog refType="receipt" refId={p.id} type="receipt" number={p.number} client={client}
+        vars={messageVars({ payment: p, client, settings })} getElement={() => ref.current} settings={settings}
+        onSent={() => setSentKey((k) => k + 1)} onClose={() => setShare(false)} />}
       {editing && <PaymentForm direction="in" initial={p} onClose={() => setEditing(false)} onSaved={(x) => (x ? reload() : go('/payments-in'))} />}
     </>
   );

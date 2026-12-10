@@ -12,7 +12,7 @@ Runs on **Cloudflare Workers** with a **D1** database. A single Worker serves bo
 | Leads & Enquiries | Drag-and-drop pipeline (New → Contacted → Qualified → Proposal → Won / Lost), activity log, call / WhatsApp buttons, convert to client, create a quotation |
 | Clients | Billed / received / balance, projects, documents, payments, subscriptions, client portal logins |
 | Quotations, Sale Orders, Invoices | Editor with a live A4 preview that matches the Webapp Studio quotation, service catalogue picker, one-time and monthly sections, market price and "You save" columns, discount, optional GST (CGST+SGST or IGST), convert Quotation → Sale Order → Invoice |
-| PDF & sharing | Download PDF, print, or Send by WhatsApp / email. Send always opens a confirm dialog with the recipient and message; nothing goes out until you press Send. Clients get a link where they can view and download the document |
+| PDF & sharing | Download or print, or **Send the PDF itself** on WhatsApp (from your linked number) or by email (as an attachment). Send always opens a confirm window with the recipient and an editable message (greeting, number, amount, due date, payment details); nothing goes out until you press Send. Each document shows its send history |
 | Payment In / Out | Receipts against invoices (partial payments supported) or advances; payments to vendors and freelancers; branded receipt PDF |
 | Expenses | Categories, monthly filter, category breakdown, GST paid field |
 | Subscriptions | Monthly services (Website SEO, GMB SEO…), next bill date, one-click "Bill", "Bill all due", optional daily auto-draft |
@@ -28,40 +28,58 @@ Runs on **Cloudflare Workers** with a **D1** database. A single Worker serves bo
 
 **Demo data:** the setup screen can load sample clients, leads, projects, documents and payments. Every sample row is tagged, so Settings → Demo data → *Clear all demo data* removes only those and keeps anything you entered. The real **Josh Tech** quotation (WS-Q-2026-001, 10 December 2026) is created as real data and is never cleared.
 
-## Deploy to Cloudflare (one time)
+## Deploy to Cloudflare at erp.webappstudio.in (dashboard, no terminal)
 
-You need Node 20+ and your Cloudflare account (the one that hosts webappstudio.in).
+`wrangler.jsonc` already names the address `erp.webappstudio.in`. On the first deploy Cloudflare creates the D1 database, the DNS record and the certificate automatically.
+
+1. Sign in at dash.cloudflare.com with the account that holds **webappstudio.in**.
+2. Go to **Workers & Pages → Create → Import a repository**. Connect GitHub if asked and pick **webapp-studio-erp**.
+3. On the set-up screen:
+   - Project name: `webapp-studio-erp`
+   - Build command: `npm run build`
+   - Deploy command: `npx wrangler deploy && npx wrangler d1 migrations apply webapp-studio-erp --remote`
+   - Leave the rest as is and press **Deploy**.
+4. When the deploy finishes, open **Settings → Variables and Secrets** of the Worker and add two **Secrets**:
+   - `WA_BRIDGE_TOKEN`: any long random text (30+ letters and numbers). The WhatsApp helper uses the same value.
+   - `RESEND_API_KEY`: see *Email sending* below (you can add it later).
+   Then go to **Deployments** and press **Retry / Redeploy** on the latest one so the secrets take effect.
+5. Open **https://erp.webappstudio.in**, create your admin account and choose whether to load demo data.
+
+From now on every push to `main` redeploys automatically.
+
+If the deploy log says the migrations could not run (missing D1 permission), open **Storage & Databases → D1 → webapp-studio-erp → Console**, paste the contents of `migrations/0001_init.sql`, run it, then do the same with `migrations/0002_sending.sql`.
+
+To use a different subdomain, change `erp.webappstudio.in` in `wrangler.jsonc` and push.
+
+### From a terminal instead
 
 ```bash
-git clone https://github.com/jagdeeshg1997-cmd/webapp-studio-erp
-cd webapp-studio-erp
 npm install
 npx wrangler login
-npx wrangler d1 create webapp-studio-erp
+npm run deploy      # builds, deploys (creates the database) and applies migrations
+npx wrangler secret put WA_BRIDGE_TOKEN
+npx wrangler secret put RESEND_API_KEY
 ```
 
-Copy the `database_id` that the last command prints into `wrangler.jsonc` (replace `REPLACE_WITH_YOUR_D1_DATABASE_ID`). Then:
+## Email sending (PDF attached)
 
-```bash
-npm run db:migrate:remote   # creates the tables
-npm run deploy              # builds the app and deploys the Worker
-```
+Emails go through [Resend](https://resend.com) (free for up to 3,000 emails a month).
 
-### Put it on a subdomain
+1. Create a Resend account, go to **Domains → Add domain**, enter `webappstudio.in` and let it add the DNS records to Cloudflare (or copy them into Cloudflare DNS yourself). Wait until it shows *Verified*.
+2. **API Keys → Create API key** with *Sending access*. Copy it.
+3. Add it to the Worker as the secret `RESEND_API_KEY` (step 4 above) and redeploy.
+4. In the ERP, Settings → WhatsApp & Email: the From address must be on the verified domain, e.g. `billing@webappstudio.in`.
 
-In `wrangler.jsonc`, uncomment the `routes` line and set your subdomain, for example:
+## WhatsApp sending (PDF attached, from your own number)
 
-```jsonc
-"routes": [{ "pattern": "erp.webappstudio.in", "custom_domain": true }],
-```
+Cloudflare cannot keep a WhatsApp session open, so a small helper runs on your laptop. It links to your WhatsApp like WhatsApp Web, picks up the PDFs you send from the ERP and delivers them with your message. If the laptop is off, messages wait in the ERP and go out when it starts again.
 
-Run `npm run deploy` again. Cloudflare creates the DNS record and certificate for you. (Or, in the Cloudflare dashboard: Workers & Pages → webapp-studio-erp → Settings → Domains & Routes → Add → Custom domain.)
+1. Copy the `bridge` folder to the laptop (or use the ready zip with everything installed).
+2. Copy `config.example.json` to `config.json` and fill in `erp_url` (`https://erp.webappstudio.in`) and `token` (the same `WA_BRIDGE_TOKEN`).
+3. Double-click **Start WhatsApp Helper.bat** (it needs Node.js LTS from nodejs.org).
+4. In the ERP click the WhatsApp badge at the top (or Settings → WhatsApp & Email) and scan the QR code from the studio phone: WhatsApp → Linked devices → Link a device.
 
-Open the subdomain, create your admin account, and choose whether to load demo data.
-
-### Optional: deploy on every push
-
-In the Cloudflare dashboard, open Workers & Pages → webapp-studio-erp → Settings → Build, connect this GitHub repository, and set the build command to `npm run build` and the deploy command to `npx wrangler deploy`. Each push to `main` then redeploys.
+The badge turns green when linked. Every Send shows the message (greeting, number, amount, due date, payment details) for you to edit before it goes, and each document lists what was sent, when, and whether it was delivered. Send only bills, quotations and receipts from this number.
 
 ## Run it on your computer
 
@@ -77,7 +95,8 @@ For live reloading of the UI while you edit, run `npx wrangler dev` in one termi
 ## Project layout
 
 ```
-worker/        Cloudflare Worker (Hono): auth, API, numbering, demo data, real seed data
+worker/        Cloudflare Worker (Hono): auth, API, numbering, demo data, real seed data, sending
+bridge/        WhatsApp helper that runs on your laptop
 migrations/    D1 schema
 shared/        Totals / GST / amount-in-words logic used by both the Worker and the browser
 src/           React app (pages, components, A4 document sheet, PDF + sharing)

@@ -23,11 +23,17 @@ export const DEFAULT_SETTINGS = {
   },
   automation: { auto_draft_subscriptions: false },
   portal: { enabled: true, show_tasks: true, show_documents: true },
+  email: { from_name: 'Webapp Studio', from_address: 'billing@webappstudio.in', reply_to: 'jagi@webappstudio.in' },
   share: {
-    whatsapp_message: 'Hello {client}, please find your {doc} {number} from Webapp Studio for ₹{total}. View or download: {link}',
+    // Lines whose {placeholders} are empty are left out automatically.
+    wa_invoice: 'Hello {client} 🙏\n\nGreetings from Webapp Studio! Please find attached your invoice *{number}*.\n\n🧾 Amount: *₹{total}*\n💰 Balance due: *₹{balance}*\n📅 Due date: {due_date}\n💳 {payment_details}\n\nThank you for choosing Webapp Studio. For any questions, just reply here or call {phone}.\n\nRegards,\n{owner}\nWebapp Studio',
+    wa_quotation: 'Hello {client} 🙏\n\nThank you for your interest in Webapp Studio! Please find attached our quotation *{number}*{title_part}.\n\n💼 Quoted amount: *₹{total}*\n📅 Valid until: {valid_until}\n\nHappy to walk you through it. Just reply here or call {phone}.\n\nRegards,\n{owner}\nWebapp Studio',
+    wa_sale_order: 'Hello {client} 🙏\n\nThank you for confirming your order with Webapp Studio! Please find attached sale order *{number}*.\n\n💼 Order value: *₹{total}*\n📅 Delivery by: {delivery}\n\nWe will keep you posted on progress. For any questions, reply here or call {phone}.\n\nRegards,\n{owner}\nWebapp Studio',
+    wa_receipt: 'Hello {client} 🙏\n\nThank you! We have received your payment of *₹{total}*{against_part}. Your receipt *{number}* is attached.\n\nRegards,\n{owner}\nWebapp Studio',
     email_subject: '{doc} {number} from Webapp Studio',
-    email_body: 'Dear {client},\n\nPlease find your {doc} {number} for ₹{total}.\nYou can view and download it here: {link}\n\nThank you,\nJagdeesh G\nWebapp Studio\n+91 96889 77145',
+    email_body: 'Dear {client},\n\nGreetings from Webapp Studio. Please find attached {doc} {number}.\n\nAmount: ₹{total}\nBalance due: ₹{balance}\nDue date: {due_date}\nValid until: {valid_until}\n{payment_details}\n\nIf you have any questions, simply reply to this email or call {phone}.\n\nWarm regards,\n{owner}\nWebapp Studio\n{phone} · {website}',
   },
+
 };
 
 export const DEFAULT_CATEGORIES = [

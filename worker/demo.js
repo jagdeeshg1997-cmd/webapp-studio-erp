@@ -4,11 +4,11 @@ import { computeTotals } from '../shared/calc.js';
 import { randomToken } from './auth.js';
 import { DEFAULT_SETTINGS } from './defaults.js';
 
-const DEMO_TABLES = ['subscription_invoices', 'payments', 'expenses', 'documents', 'tasks', 'projects', 'lead_activities', 'leads', 'subscriptions', 'clients'];
+const DEMO_TABLES = ['subscription_invoices', 'outbox', 'payments', 'expenses', 'documents', 'tasks', 'projects', 'lead_activities', 'leads', 'subscriptions', 'clients'];
 
 export async function demoCounts(db) {
   const out = {};
-  for (const t of DEMO_TABLES.filter((t) => t !== 'subscription_invoices')) {
+  for (const t of DEMO_TABLES.filter((t) => !['subscription_invoices', 'outbox'].includes(t))) {
     out[t] = (await first(db, `SELECT COUNT(*) n FROM ${t} WHERE is_demo = 1`)).n;
   }
   out.total = Object.values(out).reduce((a, b) => a + b, 0);
