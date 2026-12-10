@@ -4,7 +4,6 @@ import {
   Wallet, Repeat, Package, Settings as SettingsIcon, Search, Plus, Menu as MenuIcon, LogOut, KeyRound, ChevronDown,
 } from 'lucide-react';
 import { api } from './lib/api.js';
-import { getBranchFilter, setBranchFilter } from './lib/branch.js';
 import { AppProvider, useApp, useRoute, go } from './lib/store.jsx';
 import { UiProvider, Button, Menu, Avatar, Loading, Modal, Field, useUi } from './components/ui.jsx';
 import { AuthScreen } from './pages/Auth.jsx';
@@ -133,7 +132,6 @@ function Shell() {
           <Button variant="ghost" icon={MenuIcon} className="menu-btn" onClick={() => setOpen(true)} aria-label="Open menu" />
           <GlobalSearch />
           <div className="grow" />
-          <BranchPicker />
           <Menu trigger={(t) => <Button variant="primary" icon={Plus} onClick={t}>New</Button>}>
             <button onClick={() => go('/leads?new=1')}><Users />Lead / enquiry</button>
             <button onClick={() => go('/doc/new?type=quotation')}><FileText />Quotation</button>
@@ -154,21 +152,6 @@ function Shell() {
       </div>
       {pwOpen && <ChangePassword onClose={() => setPwOpen(false)} />}
     </div>
-  );
-}
-
-// Shown only once a branch exists. Staff tied to a branch see their branch name instead of a picker.
-function BranchPicker() {
-  const { branches, branchById, user } = useApp();
-  if (!branches.length) return null;
-  if (user.branch_id) return <span className="badge hide-sm" style={{ marginRight: 8 }}>{branchById(user.branch_id)?.name || 'Branch'}</span>;
-  const change = (v) => { setBranchFilter(v); window.location.reload(); };
-  return (
-    <select className="select hide-sm" style={{ width: 'auto', marginRight: 8 }} value={getBranchFilter()} onChange={(e) => change(e.target.value)} aria-label="Branch">
-      <option value="">All branches</option>
-      <option value="main">Main office</option>
-      {branches.map((b) => <option key={b.id} value={String(b.id)}>{b.name}{b.active ? '' : ' (inactive)'}</option>)}
-    </select>
   );
 }
 

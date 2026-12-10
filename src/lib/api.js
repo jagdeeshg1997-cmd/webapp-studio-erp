@@ -2,12 +2,7 @@ export class ApiError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
-import { getBranchFilter } from './branch.js';
-
 export async function api(path, { method = 'GET', body } = {}) {
-  // The branch picked in the top bar filters lists and the dashboard (the server ignores it elsewhere).
-  const branch = method === 'GET' ? getBranchFilter() : '';
-  if (branch && !/[?&]branch=/.test(path)) path += `${path.includes('?') ? '&' : '?'}branch=${encodeURIComponent(branch)}`;
   const res = await fetch(`/api${path}`, {
     method,
     headers: body !== undefined ? { 'content-type': 'application/json' } : undefined,

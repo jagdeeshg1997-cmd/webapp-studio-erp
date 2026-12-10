@@ -119,7 +119,6 @@ export default function DocumentSheet({ doc, client, settings }) {
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 2 }}>
           <h1 style={{ margin: 0, fontSize: 28, fontWeight: 600, letterSpacing: 3, color: NAVY }}>{title}</h1>
           <div className="m">No. {doc.number || 'DRAFT'}</div>
-          {b.branch && <div className="m">{b.branch}</div>}
           {s.gst.registered && s.gst.gstin && <div className="m">GSTIN: {s.gst.gstin}</div>}
         </div>
       </div>
@@ -219,8 +218,8 @@ export default function DocumentSheet({ doc, client, settings }) {
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <img src="/icon.png" alt="" style={{ width: 28, height: 28, display: 'block' }} />
           <div style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-            <div style={{ fontSize: 13, fontWeight: 600, color: NAVY }}>{b.branch ? `${b.name} · ${b.branch}` : `${b.owner} · ${b.name}`}</div>
-            <div className="m">{[b.phone, b.whatsapp && b.whatsapp !== b.phone ? `WhatsApp ${b.whatsapp}` : '', b.email, b.website].filter(Boolean).join(' · ')}</div>
+            <div style={{ fontSize: 13, fontWeight: 600, color: NAVY }}>{b.owner} · {b.name}</div>
+            <div className="m">{[b.phone, b.email, b.website].filter(Boolean).join(' · ')}</div>
           </div>
         </div>
         <div style={{ fontSize: 11, lineHeight: 1.5, color: MUTED, textAlign: 'right' }}>
@@ -274,8 +273,8 @@ export function ReceiptSheet({ payment, settings }) {
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <img src="/icon.png" alt="" style={{ width: 28, height: 28, display: 'block' }} />
           <div style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-            <div style={{ fontSize: 13, fontWeight: 600, color: NAVY }}>{b.branch ? `${b.name} · ${b.branch}` : `${b.owner} · ${b.name}`}</div>
-            <div className="m">{[b.phone, b.whatsapp && b.whatsapp !== b.phone ? `WhatsApp ${b.whatsapp}` : '', b.email, b.website].filter(Boolean).join(' · ')}</div>
+            <div style={{ fontSize: 13, fontWeight: 600, color: NAVY }}>{b.owner} · {b.name}</div>
+            <div className="m">{[b.phone, b.email, b.website].filter(Boolean).join(' · ')}</div>
           </div>
         </div>
         <div style={{ fontSize: 11, lineHeight: 1.5, color: MUTED, textAlign: 'right' }}>

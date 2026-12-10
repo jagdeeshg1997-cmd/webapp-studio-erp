@@ -85,28 +85,6 @@ One-time setup (about 10 minutes):
 
 The ERP can only see the files it creates in Drive, nothing else. Cloudflare D1 also keeps its own 30-day point-in-time history (Storage & Databases → D1 → webapp-studio-erp → Time Travel) as a second safety net.
 
-## New install checklist
-
-Use this for each new install (a new client, branch or franchise that gets its own ERP):
-
-1. **Google account**: create a new Gmail for the install (for example `erp.<name>@gmail.com`). It holds the backups.
-2. **GitHub and Cloudflare**: import the repo in Cloudflare (*Deploy to Cloudflare* above). Set the subdomain in `wrangler.jsonc`.
-3. **Admin login**: open the site and create the admin. Load demo data only for a trial, then clear it in Settings → Demo data.
-4. **Business details**: Settings → Business, GST & tax, Numbering (prefix), Bank & UPI.
-5. **Backup**: do the Google Cloud steps in *Daily backup to Google Drive* while signed in to the new Gmail. Add `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in Cloudflare, redeploy, then Settings → Backup → Connect Google Drive. Check that a file appears in Drive.
-6. **Email (optional)**: add `RESEND_API_KEY` (see *Email sending*).
-7. **Thermal printer (optional)**: Settings → Documents → Thermal receipt printer. Pick 58 or 80 mm and do one test print, with margins set to None and headers off.
-8. **Branches (optional)**: Settings → Branches → Add branch. Enter the address, its WhatsApp number, a short code for numbering, and its own UPI/bank details if it collects money separately. Then Settings → Users → add the branch's staff login and pick the branch.
-9. **Each branch phone or PC**: sign in with the branch login and send invoices with Send → WhatsApp / other apps from that device. They go out from that branch's own WhatsApp number.
-
-## Branches and franchises
-
-Nothing changes until a branch is added. Records without a branch belong to the main office and keep the WS-INV-2026-001 numbering. A branch with code KRG numbers its own documents WS-KRG-INV-2026-001 and so on. Its documents, thermal slips and WhatsApp messages show the branch address, phone, WhatsApp number, GSTIN and UPI. A staff login tied to a branch only sees that branch's leads, projects, documents, payments and expenses, and its dashboard shows only that branch. Admins get a branch picker in the top bar to view one branch or all. Clients, services and tasks are shared.
-
-## Thermal printing
-
-Off until switched on in Settings → Documents. Then invoices, sale orders and receipts get a **Thermal** button that prints a compact 58 mm or 80 mm slip (with a UPI QR code for the balance), using the browser's print window. PDF, WhatsApp and email work exactly as before.
-
 ## Run it on your computer
 
 ```bash

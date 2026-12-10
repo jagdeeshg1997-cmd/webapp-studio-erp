@@ -1,7 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { Plus, Search, ArrowDownLeft, ArrowUpRight, Download, Send, Pencil, Printer, ReceiptText } from 'lucide-react';
-import { thermalReceiptHtml, printHtml } from '../lib/thermal.js';
-import { settingsFor, getBranchFilter } from '../lib/branch.js';
+import { Plus, Search, ArrowDownLeft, ArrowUpRight, Download, Send, Pencil, Printer } from 'lucide-react';
 import { useApp, useFetch, go } from '../lib/store.jsx';
 import { api } from '../lib/api.js';
 import { money, shortDate, todayISO } from '../lib/format.js';
@@ -21,8 +19,7 @@ export function PaymentForm({ direction, initial = {}, onClose, onSaved }) {
   const { lookups, cats, refresh } = useApp();
   const { toast, confirm } = useUi();
   const { data: invoices } = useFetch(direction === 'in' ? '/documents?type=invoice' : null);
-  // New entries go to the branch picked in the top bar (staff tied to a branch always get their own).
-  const [f, setF] = useState({ date: todayISO(), mode: 'upi', amount: '', extra: {}, branch_id: /^\d+$/.test(getBranchFilter()) ? Number(getBranchFilter()) : null, ...initial });
+  const [f, setF] = useState({ date: todayISO(), mode: 'upi', amount: '', extra: {}, ...initial });
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const set = (k, v) => setF((s) => ({ ...s, [k]: v }));
@@ -147,10 +144,9 @@ export function Payments({ direction, query }) {
 }
 
 export function ReceiptView({ id }) {
-  const { settings: appSettings } = useApp();
+  const { settings } = useApp();
   const { toast } = useUi();
   const { data: p, reload } = useFetch(`/payments/${id}`);
-  const settings = settingsFor(appSettings, p?.branch);
   const { data: client } = useFetch(p?.client_id ? `/clients/${p.client_id}` : null, [p?.client_id]);
   const [editing, setEditing] = useState(false);
   const [share, setShare] = useState(false);
@@ -172,7 +168,6 @@ export function ReceiptView({ id }) {
           <Button icon={Pencil} onClick={() => setEditing(true)}>Edit</Button>
           <Button icon={Download} onClick={download} loading={busy}>PDF</Button>
           <Button icon={Printer} onClick={() => window.print()} className="hide-sm">Print</Button>
-          {settings.thermal?.enabled && <Button icon={ReceiptText} onClick={() => printHtml(thermalReceiptHtml(payment, settings))}>Thermal</Button>}
           <Button variant="primary" icon={Send} onClick={() => setShare(true)}>Send receipt</Button>
         </div>
       </div>

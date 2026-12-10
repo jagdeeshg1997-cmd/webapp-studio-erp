@@ -1,7 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Plus, Search, FileText, Pencil, Printer, Send, Download, ArrowRightLeft, IndianRupee, Trash2, MoreHorizontal, Link2, Check, X, Ban, ExternalLink, ReceiptText } from 'lucide-react';
-import { settingsFor } from '../lib/branch.js';
-import { thermalDocHtml, printHtml } from '../lib/thermal.js';
+import { Plus, Search, FileText, Pencil, Printer, Send, Download, ArrowRightLeft, IndianRupee, Trash2, MoreHorizontal, Link2, Check, X, Ban, ExternalLink } from 'lucide-react';
 import { useApp, useFetch, go } from '../lib/store.jsx';
 import { api } from '../lib/api.js';
 import { money, shortDate, todayISO } from '../lib/format.js';
@@ -91,7 +89,7 @@ export function ScaledSheet({ children, maxScale = 1 }) {
 }
 
 export function DocumentView({ id }) {
-  const { settings: appSettings, isAdmin } = useApp();
+  const { settings, isAdmin } = useApp();
   const { toast, confirm } = useUi();
   const { data: doc, reload } = useFetch(`/documents/${id}`);
   const [share, setShare] = useState(false);
@@ -100,7 +98,6 @@ export function DocumentView({ id }) {
   const [sentKey, setSentKey] = useState(0);
   const pdfRef = useRef(null);
   if (!doc) return <Loading />;
-  const settings = settingsFor(appSettings, doc.branch);
 
   const kind = DOC_LABELS[doc.type];
   const link = `${window.location.origin}/share/d/${doc.share_token}`;
@@ -138,7 +135,6 @@ export function DocumentView({ id }) {
           <Button icon={Pencil} onClick={() => go(`/doc/${doc.id}/edit`)}>Edit</Button>
           <Button icon={Download} onClick={download} loading={busy}>PDF</Button>
           <Button icon={Printer} onClick={() => window.print()} className="hide-sm">Print</Button>
-          {settings.thermal?.enabled && doc.type !== 'quotation' && <Button icon={ReceiptText} onClick={async () => printHtml(await thermalDocHtml(doc, doc.client, settings))}>Thermal</Button>}
           {doc.type === 'invoice' && !['paid', 'cancelled', 'draft'].includes(doc.state) && <Button icon={IndianRupee} onClick={() => setPaying(true)}>Record payment</Button>}
           <Button variant="primary" icon={Send} onClick={() => setShare(true)}>Send</Button>
           <Menu trigger={(t) => <Button icon={MoreHorizontal} onClick={t} aria-label="More" />}>

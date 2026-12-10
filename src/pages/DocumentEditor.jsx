@@ -1,6 +1,5 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { Plus, Trash2, ArrowUp, ArrowDown, Save, Package, UserPlus, Eye, EyeOff } from 'lucide-react';
-import { settingsFor, getBranchFilter } from '../lib/branch.js';
 import { useApp, useFetch, go } from '../lib/store.jsx';
 import { api } from '../lib/api.js';
 import { money, todayISO, addDays } from '../lib/format.js';
@@ -14,7 +13,7 @@ import { computeTotals, DOC_LABELS } from '../../shared/calc.js';
 const blankItem = (gst) => ({ name: '', description: '', kind: 'one_time', qty: 1, market_price: 0, rate: 0, gst_rate: gst.default_rate, sac: gst.sac });
 
 export default function DocumentEditor({ id, query = {} }) {
-  const { settings: appSettings, lookups, refresh, branches, branchById, user } = useApp();
+  const { settings, lookups, refresh } = useApp();
   const { toast } = useUi();
   const existing = useFetch(id ? `/documents/${id}` : null);
   const [doc, setDoc] = useState(null);
@@ -34,21 +33,18 @@ export default function DocumentEditor({ id, query = {} }) {
     const date = todayISO();
     setDoc({
       type, client_id: client?.id || '', date, attn: client?.contact_person || '',
-      due_date: type === 'quotation' ? addDays(date, Number(appSettings.documents.quotation_validity_days) || 15)
-        : type === 'invoice' ? addDays(date, Number(appSettings.documents.invoice_due_days) || 7) : '',
-      items: [], discount: 0, apply_gst: appSettings.gst.registered ? 1 : 0,
-      gst_mode: client && client.state && client.state !== appSettings.business.state ? 'inter' : 'intra',
-      terms: appSettings.terms[type] || '', notes: '', package_note: '', title: '', project_id: '',
+      due_date: type === 'quotation' ? addDays(date, Number(settings.documents.quotation_validity_days) || 15)
+        : type === 'invoice' ? addDays(date, Number(settings.documents.invoice_due_days) || 7) : '',
+      items: [], discount: 0, apply_gst: settings.gst.registered ? 1 : 0,
+      gst_mode: client && client.state && client.state !== settings.business.state ? 'inter' : 'intra',
+      terms: settings.terms[type] || '', notes: '', package_note: '', title: '', project_id: '',
       extra: { show_savings: type === 'quotation' },
-      // New documents go to the user's own branch, or the branch picked in the top bar.
-      branch_id: user.branch_id || (/^\d+$/.test(getBranchFilter()) ? Number(getBranchFilter()) : null),
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, existing.data]);
 
   const totals = useMemo(() => (doc ? computeTotals(doc) : null), [doc]);
   if (!doc) return <Loading />;
-  const settings = settingsFor(appSettings, branchById(doc.branch_id));
 
   const set = (k, v) => setDoc((d) => ({ ...d, [k]: v }));
   const setItem = (i, k, v) => setDoc((d) => ({ ...d, items: d.items.map((it, j) => (j === i ? { ...it, [k]: v } : it)) }));
@@ -110,14 +106,6 @@ export default function DocumentEditor({ id, query = {} }) {
                   <Button icon={UserPlus} onClick={() => setNewClient(true)} title="New client" />
                 </div>
               </Field>
-              {branches.length > 0 && !user.branch_id && !id && (
-                <Field label="Branch" hint="Sets the address, WhatsApp number and numbering on this document.">
-                  <select className="select" value={doc.branch_id || ''} onChange={(e) => set('branch_id', e.target.value ? Number(e.target.value) : null)}>
-                    <option value="">Main office</option>
-                    {branches.filter((b) => b.active).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-                  </select>
-                </Field>
-              )}
               <Field label="Attention (contact)"><input className="input" value={doc.attn || ''} onChange={(e) => set('attn', e.target.value)} placeholder="e.g. Mrs. Nandhini" /></Field>
               <Field label="Project">
                 <select className="select" value={doc.project_id || ''} onChange={(e) => set('project_id', e.target.value)}>

@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
 import { Plus, Search, Wallet } from 'lucide-react';
-import { getBranchFilter } from '../lib/branch.js';
 import { useApp, useFetch } from '../lib/store.jsx';
 import { money, shortDate, todayISO } from '../lib/format.js';
 import { Button, Card, Loading, Empty, Badge } from '../components/ui.jsx';
@@ -88,7 +87,7 @@ export default function Expenses({ query }) {
         </Card>
       </div>
       {editing && <FormDrawer title={editing.id ? `Edit ${editing.number}` : 'New expense'} resource="expenses" module="expenses" schema={schema}
-        initial={{ date: todayISO(), mode: 'upi', ...(editing.id ? {} : { branch_id: /^\d+$/.test(getBranchFilter()) ? Number(getBranchFilter()) : null }), ...editing }} onClose={() => setEditing(null)} onSaved={reload} />}
+        initial={{ date: todayISO(), mode: 'upi', ...editing }} onClose={() => setEditing(null)} onSaved={reload} />}
     </>
   );
 }

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Building2, Percent, Hash, Landmark, FileText, Share2, Tags, SlidersHorizontal, Users, Globe, Database, CloudUpload, Store, Printer, Plus, Trash2, Pencil, AlertTriangle } from 'lucide-react';
+import { Building2, Percent, Hash, Landmark, FileText, Share2, Tags, SlidersHorizontal, Users, Globe, Database, CloudUpload, Plus, Trash2, Pencil, AlertTriangle } from 'lucide-react';
 import { useApp, useFetch, go } from '../lib/store.jsx';
 import { api } from '../lib/api.js';
 import { shortDate } from '../lib/format.js';
@@ -18,7 +18,6 @@ const TABS = [
   { id: 'categories', label: 'Categories', icon: Tags },
   { id: 'fields', label: 'Custom fields', icon: SlidersHorizontal },
   { id: 'users', label: 'Users & access', icon: Users },
-  { id: 'branches', label: 'Branches', icon: Store },
   { id: 'portal', label: 'Client portal', icon: Globe },
   { id: 'backup', label: 'Backup', icon: CloudUpload },
   { id: 'data', label: 'Demo data', icon: Database },
@@ -47,7 +46,6 @@ export default function Settings({ tab = 'business' }) {
       {tab === 'categories' && <Categories />}
       {tab === 'fields' && <CustomFields />}
       {tab === 'users' && <UsersAdmin />}
-      {tab === 'branches' && <Branches />}
       {tab === 'portal' && <PortalSettings />}
       {tab === 'backup' && <BackupSettings />}
       {tab === 'data' && <DemoData />}
@@ -129,27 +127,8 @@ function DocumentSettings() {
   const [d, setD, saveD, busyD] = useSection('documents');
   const [t, setT, saveT, busyT] = useSection('terms');
   const [a, setA, saveA] = useSection('automation');
-  const [th, setTh, saveTh, busyTh] = useSection('thermal');
   return (
     <div className="stack">
-      <Card title="Thermal receipt printer" sub="For a counter printer (58 mm or 80 mm roll). Adds a Thermal print button on invoices and receipts. PDF, WhatsApp and email stay exactly as they are.">
-        <Switch checked={!!th.enabled} onChange={(x) => { const n = { ...th, enabled: x }; setTh(n); saveTh(n); }} label="I use a thermal printer" />
-        {th.enabled && (
-          <>
-            <div className="form-grid mt16">
-              <Field label="Paper width">
-                <select className="select" value={th.width} onChange={(e) => setTh({ ...th, width: e.target.value })}>
-                  <option value="80">80 mm (3 inch)</option><option value="58">58 mm (2 inch)</option>
-                </select>
-              </Field>
-              <Field label="Footer line"><input className="input" value={th.footer || ''} onChange={(e) => setTh({ ...th, footer: e.target.value })} /></Field>
-            </div>
-            <div className="mt8"><Switch checked={!!th.show_qr} onChange={(x) => setTh({ ...th, show_qr: x })} label="Print the UPI QR code for the balance due" /></div>
-            <div className="small muted mt8">In the print window choose the thermal printer, set margins to None and turn off headers and footers. The browser remembers it next time.</div>
-            <div className="row mt16" style={{ justifyContent: 'flex-end' }}><Button variant="primary" onClick={() => saveTh()} loading={busyTh}>Save</Button></div>
-          </>
-        )}
-      </Card>
       <Card title="Defaults">
         <div className="form-grid">
           <Field label="Quotation valid for (days)"><input className="input num" type="number" value={d.quotation_validity_days} onChange={(e) => setD({ ...d, quotation_validity_days: e.target.value })} /></Field>
@@ -280,7 +259,7 @@ function CustomFields() {
 }
 
 function UsersAdmin() {
-  const { user: me, lookups, refresh, branches } = useApp();
+  const { user: me, lookups, refresh } = useApp();
   const { toast, confirm } = useUi();
   const { data, reload } = useFetch('/users');
   const [edit, setEdit] = useState(null);
@@ -310,7 +289,7 @@ function UsersAdmin() {
           <tbody>
             {data.map((u) => (
               <tr key={u.id}>
-                <td><div className="row"><Avatar name={u.name} /><div><div className="cell-title">{u.name}{u.id === me.id ? ' (you)' : ''}</div><div className="cell-sub">{u.email}{u.client_name ? ` · ${u.client_name}` : ''}{u.branch_name ? ` · ${u.branch_name}` : ''}</div></div></div></td>
+                <td><div className="row"><Avatar name={u.name} /><div><div className="cell-title">{u.name}{u.id === me.id ? ' (you)' : ''}</div><div className="cell-sub">{u.email}{u.client_name ? ` · ${u.client_name}` : ''}</div></div></div></td>
                 <td><Badge tone={u.role === 'admin' ? 'navy' : u.role === 'staff' ? 'blue' : 'violet'}>{label(u.role)}</Badge></td>
                 <td className="small muted">{u.last_login_at ? shortDate(u.last_login_at) : 'Never'}</td>
                 <td>{u.active ? <Badge tone="green" dot>Active</Badge> : <Badge dot>Disabled</Badge>}</td>
@@ -333,88 +312,8 @@ function UsersAdmin() {
             </Field>
             {edit.role === 'client' && <Field label="Client"><select className="select" value={edit.client_id || ''} onChange={(e) => setEdit({ ...edit, client_id: e.target.value })}>
               <option value="">Select…</option>{lookups.clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>}
-            {edit.role === 'staff' && branches.length > 0 && (
-              <Field label="Branch" hint="A branch login sees and creates only that branch's leads, projects, documents, payments and expenses. Its documents carry the branch address and WhatsApp number.">
-                <select className="select" value={edit.branch_id || ''} onChange={(e) => setEdit({ ...edit, branch_id: e.target.value ? Number(e.target.value) : null })}>
-                  <option value="">All branches (main office)</option>
-                  {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-                </select>
-              </Field>
-            )}
             <Field label={edit.id ? 'New password (leave empty to keep)' : 'Password'} hint="At least 8 characters."><input className="input" value={edit.password} onChange={(e) => setEdit({ ...edit, password: e.target.value })} /></Field>
             {edit.id !== me.id && <Switch checked={edit.active} onChange={(x) => setEdit({ ...edit, active: x })} label="Can sign in" />}
-          </div>
-        </Modal>
-      )}
-    </>
-  );
-}
-
-const BRANCH_FIELDS = [
-  ['name', 'Branch name', true], ['code', 'Code for numbering (e.g. HSR)'], ['address', 'Address line', false, true], ['city', 'City'], ['state', 'State'], ['pincode', 'PIN code'],
-  ['phone', 'Phone'], ['whatsapp', 'WhatsApp number'], ['email', 'Email'], ['gstin', 'GSTIN (if registered separately)'],
-  ['upi_id', 'UPI ID (leave empty to use main)'], ['account_name', 'Bank account name'], ['bank_name', 'Bank name'], ['account_no', 'Account number'], ['ifsc', 'IFSC'],
-];
-
-function Branches() {
-  const { branches, refresh } = useApp();
-  const { toast, confirm } = useUi();
-  const [edit, setEdit] = useState(null);
-  const [err, setErr] = useState('');
-  const save = async () => {
-    setErr('');
-    try {
-      if (edit.id) await api.put(`/branches/${edit.id}`, edit); else await api.post('/branches', edit);
-      toast('Branch saved'); setEdit(null); refresh();
-    } catch (e) { setErr(e.message); }
-  };
-  const del = async (b) => {
-    if (!(await confirm({ title: `Delete ${b.name}?`, message: 'Its documents and users move back to the main office. To keep history tidy, you can mark it inactive instead.', confirmLabel: 'Delete', danger: true }))) return;
-    try { await api.del(`/branches/${b.id}`); refresh(); } catch (e) { toast(e.message, 'error'); }
-  };
-  return (
-    <>
-      <div className="row between mb16">
-        <div className="alert info grow">Only needed when you open a branch or franchise. Each branch can have its own address, WhatsApp number, GSTIN, bank/UPI and numbering (WS-HSR-INV-2026-001). Until you add one, nothing changes.</div>
-        <Button variant="primary" icon={Plus} onClick={() => setEdit({ name: '', kind: 'branch', active: true })}>Add branch</Button>
-      </div>
-      {branches.length === 0 ? <Card><div className="small muted">No branches yet. Everything belongs to the main office.</div></Card> : (
-        <Card pad={false}>
-          <table className="tbl">
-            <thead><tr><th>Branch</th><th>Type</th><th>WhatsApp</th><th>Code</th><th>Status</th><th /></tr></thead>
-            <tbody>
-              {branches.map((b) => (
-                <tr key={b.id}>
-                  <td><div className="cell-title">{b.name}</div><div className="cell-sub">{[b.city, b.state].filter(Boolean).join(', ')}</div></td>
-                  <td>{b.kind === 'franchise' ? <Badge tone="violet">Franchise</Badge> : <Badge tone="blue">Branch</Badge>}</td>
-                  <td className="small">{b.whatsapp || b.phone || '—'}</td>
-                  <td className="mono small">{b.code || '—'}</td>
-                  <td>{b.active ? <Badge tone="green" dot>Active</Badge> : <Badge dot>Inactive</Badge>}</td>
-                  <td className="right nowrap"><Button size="sm" variant="ghost" icon={Pencil} onClick={() => setEdit({ ...b, active: !!b.active })} /><Button size="sm" variant="ghost" icon={Trash2} onClick={() => del(b)} /></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </Card>
-      )}
-      {edit && (
-        <Modal wide title={edit.id ? `Edit ${edit.name}` : 'Add branch'} onClose={() => setEdit(null)} footer={<><Button onClick={() => setEdit(null)}>Cancel</Button><Button variant="primary" onClick={save}>Save</Button></>}>
-          <div className="stack">
-            {err && <div className="alert error">{err}</div>}
-            <div className="form-grid">
-              <Field label="Type">
-                <select className="select" value={edit.kind || 'branch'} onChange={(e) => setEdit({ ...edit, kind: e.target.value })}>
-                  <option value="branch">Own branch</option><option value="franchise">Franchise</option>
-                </select>
-              </Field>
-              {BRANCH_FIELDS.map(([k, l, req, full]) => (
-                <Field key={k} label={l} required={req} className={full ? 'full' : undefined}>
-                  <input className="input" value={edit[k] || ''} onChange={(e) => setEdit({ ...edit, [k]: e.target.value })} />
-                </Field>
-              ))}
-            </div>
-            <Switch checked={edit.active} onChange={(x) => setEdit({ ...edit, active: x })} label="Active" />
-            <div className="small muted">Empty fields use the main office details. The code only affects new documents; existing numbers never change.</div>
           </div>
         </Modal>
       )}
