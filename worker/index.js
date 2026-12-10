@@ -55,7 +55,7 @@ async function loadUser(c) {
   const token = getCookie(c, COOKIE);
   if (!token || !/^[0-9a-f]{64}$/.test(token)) return null;
   const u = await first(c.env.DB,
-    `SELECT u.id, u.name, u.email, u.phone, u.role, u.client_id, u.active, s.expires_at
+    `SELECT u.id, u.name, u.email, u.phone, u.role, u.client_id, u.branch_id, u.active, s.expires_at
      FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ?`, await sha256(token));
   if (!u || !u.active || u.expires_at < new Date().toISOString()) return null;
   return u;
@@ -110,7 +110,7 @@ app.get('/api/auth/state', async (c) => {
   const s = await getSettings(c.env.DB);
   return c.json({
     needsSetup: n.n === 0,
-    user: user && { id: user.id, name: user.name, email: user.email, role: user.role, client_id: user.client_id },
+    user: user && { id: user.id, name: user.name, email: user.email, role: user.role, client_id: user.client_id, branch_id: user.branch_id },
     business: { name: s.business.name, phone: s.business.phone, email: s.business.email },
   });
 });
@@ -190,17 +190,17 @@ const ROLES = ['admin', 'staff', 'client'];
 
 // ---------------------------------------------------------------- users (admin)
 app.get('/api/users', adminOnly, async (c) => c.json(await all(c.env.DB,
-  `SELECT u.id, u.name, u.email, u.phone, u.role, u.client_id, u.active, u.last_login_at, u.created_at, cl.name client_name
-   FROM users u LEFT JOIN clients cl ON cl.id = u.client_id ORDER BY u.role, u.name`)));
+  `SELECT u.id, u.name, u.email, u.phone, u.role, u.client_id, u.branch_id, u.active, u.last_login_at, u.created_at, cl.name client_name, br.name branch_name
+   FROM users u LEFT JOIN clients cl ON cl.id = u.client_id LEFT JOIN branches br ON br.id = u.branch_id ORDER BY u.role, u.name`)));
 
 app.post('/api/users', adminOnly, async (c) => {
   const b = await c.req.json();
   checkUserInput(b, true);
   if (!ROLES.includes(b.role)) fail(400, 'Choose a role.');
   if (b.role === 'client' && !b.client_id) fail(400, 'Pick the client this login belongs to.');
-  const r = await run(c.env.DB, 'INSERT INTO users (name, email, phone, password_hash, role, client_id, active) VALUES (?, ?, ?, ?, ?, ?, ?)',
+  const r = await run(c.env.DB, 'INSERT INTO users (name, email, phone, password_hash, role, client_id, branch_id, active) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
     b.name.trim(), b.email.trim().toLowerCase(), b.phone || null, await hashPassword(b.password), b.role,
-    b.role === 'client' ? b.client_id : null, b.active === false ? 0 : 1);
+    b.role === 'client' ? b.client_id : null, b.role === 'staff' ? (b.branch_id || null) : null, b.active === false ? 0 : 1);
   return c.json({ id: r.meta.last_row_id });
 });
 
@@ -215,9 +215,11 @@ app.put('/api/users/:id', adminOnly, async (c) => {
   checkUserInput({ name: b.name, email: b.email, password: b.password || undefined });
   const role = b.role || u.role;
   if (role === 'client' && !(b.client_id ?? u.client_id)) fail(400, 'Pick the client this login belongs to.');
-  await run(c.env.DB, 'UPDATE users SET name = ?, email = ?, phone = ?, role = ?, client_id = ?, active = ? WHERE id = ?',
+  const branchId = role === 'staff' ? (b.branch_id !== undefined ? (b.branch_id || null) : u.branch_id) : null;
+  await run(c.env.DB, 'UPDATE users SET name = ?, email = ?, phone = ?, role = ?, client_id = ?, branch_id = ?, active = ? WHERE id = ?',
     b.name ?? u.name, (b.email ?? u.email).trim().toLowerCase(), b.phone ?? u.phone, role,
-    role === 'client' ? (b.client_id ?? u.client_id) : null, b.active === undefined ? u.active : (b.active ? 1 : 0), id);
+    role === 'client' ? (b.client_id ?? u.client_id) : null, branchId, b.active === undefined ? u.active : (b.active ? 1 : 0), id);
+  if (branchId !== u.branch_id) await run(c.env.DB, 'DELETE FROM sessions WHERE user_id = ?', id);
   if (b.password) {
     await run(c.env.DB, 'UPDATE users SET password_hash = ? WHERE id = ?', await hashPassword(b.password), id);
     await run(c.env.DB, 'DELETE FROM sessions WHERE user_id = ?', id);
@@ -248,15 +250,16 @@ app.put('/api/settings/:key', adminOnly, async (c) => {
 // ---------------------------------------------------------------- lookups
 app.get('/api/lookups', staffOnly, async (c) => {
   const db = c.env.DB;
-  const [clients, projects, users, categories, services, custom_fields] = await Promise.all([
+  const [clients, projects, users, categories, services, custom_fields, branches] = await Promise.all([
     all(db, 'SELECT id, name, contact_person, phone, email, state, city FROM clients ORDER BY name'),
     all(db, 'SELECT id, name, client_id, status, color FROM projects ORDER BY name'),
     all(db, "SELECT id, name, role FROM users WHERE active = 1 AND role IN ('admin','staff') ORDER BY name"),
     all(db, 'SELECT * FROM categories ORDER BY module, sort, name'),
     all(db, 'SELECT * FROM services ORDER BY kind, id'),
     all(db, 'SELECT * FROM custom_fields ORDER BY module, sort, id'),
+    all(db, 'SELECT * FROM branches ORDER BY active DESC, name'),
   ]);
-  return c.json({ clients, projects, users, categories, services, custom_fields });
+  return c.json({ clients, projects, users, categories, services, custom_fields, branches });
 });
 
 // ---------------------------------------------------------------- generic CRUD
@@ -274,17 +277,19 @@ const RESOURCES = {
   },
   leads: {
     alias: 'l',
-    cols: ['name', 'company', 'phone', 'email', 'city', 'source_id', 'service_interest', 'status', 'value', 'follow_up_date', 'owner_id', 'client_id', 'notes', 'extra'],
+    cols: ['name', 'company', 'phone', 'email', 'city', 'source_id', 'service_interest', 'status', 'value', 'follow_up_date', 'owner_id', 'client_id', 'notes', 'extra', 'branch_id'],
     required: ['name'],
     touch: true,
+    branch: true,
     list: `SELECT l.*, cat.name source_name, cat.color source_color, u.name owner_name
            FROM leads l LEFT JOIN categories cat ON cat.id = l.source_id LEFT JOIN users u ON u.id = l.owner_id`,
     order: 'l.updated_at DESC',
   },
   projects: {
     alias: 'p',
-    cols: ['name', 'client_id', 'status', 'start_date', 'end_date', 'budget', 'description', 'color', 'extra'],
+    cols: ['name', 'client_id', 'status', 'start_date', 'end_date', 'budget', 'description', 'color', 'extra', 'branch_id'],
     required: ['name'],
+    branch: true,
     list: `SELECT p.*, cl.name client_name,
              (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id) task_count,
              (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.status = 'done') done_count,
@@ -334,9 +339,10 @@ const RESOURCES = {
   },
   expenses: {
     alias: 'e',
-    cols: ['date', 'category_id', 'vendor', 'description', 'amount', 'gst_amount', 'mode', 'paid', 'project_id', 'reference', 'extra'],
+    cols: ['date', 'category_id', 'vendor', 'description', 'amount', 'gst_amount', 'mode', 'paid', 'project_id', 'reference', 'extra', 'branch_id'],
     required: ['date', 'amount'],
     number: 'expense',
+    branch: true,
     list: `SELECT e.*, cat.name category_name, cat.color category_color, p.name project_name
            FROM expenses e LEFT JOIN categories cat ON cat.id = e.category_id LEFT JOIN projects p ON p.id = e.project_id`,
     order: 'e.date DESC, e.id DESC',
@@ -353,7 +359,41 @@ const RESOURCES = {
   },
 };
 
-const META_TABLES = ['services', 'categories', 'custom_fields'];
+RESOURCES.branches = {
+  alias: 'b',
+  cols: ['name', 'code', 'kind', 'address', 'city', 'state', 'pincode', 'phone', 'whatsapp', 'email', 'gstin', 'upi_id', 'account_name', 'bank_name', 'account_no', 'ifsc', 'active'],
+  required: ['name'],
+  list: 'SELECT b.*, (SELECT COUNT(*) FROM users u WHERE u.branch_id = b.id) user_count FROM branches b',
+  order: 'b.active DESC, b.name',
+  before: (row) => {
+    if ('code' in row) row.code = row.code ? String(row.code).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6) || null : null;
+    if ('kind' in row && !['branch', 'franchise'].includes(row.kind)) row.kind = 'branch';
+  },
+};
+
+const META_TABLES = ['services', 'categories', 'custom_fields', 'branches'];
+
+// ---------------------------------------------------------------- branches
+// A staff login tied to a branch only sees and creates that branch's records. Others see everything,
+// or one branch when the app sends ?branch=<id> (or "main" for records without a branch).
+function branchScope(c) {
+  const u = c.get('user');
+  if (u?.branch_id) return u.branch_id;
+  const q = c.req.query('branch');
+  if (q === 'main') return 0;
+  if (q && /^\d+$/.test(q)) return Number(q);
+  return undefined;
+}
+const branchWhere = (scope, col) => (scope === undefined ? ['', []] : scope === 0 ? [`${col} IS NULL`, []] : [`${col} = ?`, [scope]]);
+const lockedBranch = (c) => c.get('user')?.branch_id || null;
+function checkBranchAccess(c, row) {
+  const b = lockedBranch(c);
+  if (b && row && row.branch_id !== b) fail(404, 'Not found.');
+}
+async function branchCode(db, id) {
+  if (!id) return null;
+  return (await first(db, 'SELECT code FROM branches WHERE id = ?', id))?.code || null;
+}
 
 function cleanRow(cfg, body) {
   const row = {};
@@ -375,13 +415,15 @@ for (const [name, cfg] of Object.entries(RESOURCES)) {
   const writeGuard = META_TABLES.includes(name) ? adminOnly : staffOnly;
 
   app.get(`/api/${name}`, staffOnly, async (c) => {
-    const rows = await all(c.env.DB, `${cfg.list} ORDER BY ${cfg.order}`);
+    const [w, args] = cfg.branch ? branchWhere(branchScope(c), `${alias}.branch_id`) : ['', []];
+    const rows = await all(c.env.DB, `${cfg.list} ${w ? `WHERE ${w}` : ''} ORDER BY ${cfg.order}`, ...args);
     return c.json(rows.map(parseExtra));
   });
 
   app.get(`/api/${name}/:id`, staffOnly, async (c) => {
     const row = await first(c.env.DB, `${cfg.list} WHERE ${alias}.id = ?`, c.req.param('id'));
     if (!row) fail(404, 'Not found.');
+    if (cfg.branch) checkBranchAccess(c, row);
     return c.json(parseExtra(row));
   });
 
@@ -390,8 +432,9 @@ for (const [name, cfg] of Object.entries(RESOURCES)) {
     const row = cleanRow(cfg, body);
     for (const req of cfg.required) if (row[req] === null || row[req] === undefined) fail(400, `Please fill in ${req.replace('_id', '').replace('_', ' ')}.`);
     cfg.before?.(row, null);
+    if (cfg.branch) row.branch_id = lockedBranch(c) || row.branch_id || null;
     let newId;
-    if (cfg.number) newId = await insertNumbered(c.env.DB, name, row, cfg.number);
+    if (cfg.number) newId = await insertNumbered(c.env.DB, name, row, cfg.number, await branchCode(c.env.DB, row.branch_id));
     else {
       const keys = Object.keys(row);
       newId = (await run(c.env.DB, `INSERT INTO ${name} (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`, ...keys.map((k) => row[k]))).meta.last_row_id;
@@ -405,6 +448,7 @@ for (const [name, cfg] of Object.entries(RESOURCES)) {
     const old = await first(c.env.DB, `SELECT * FROM ${name} WHERE id = ?`, id);
     if (!old) fail(404, 'Not found.');
     const row = cleanRow(cfg, await c.req.json());
+    if (cfg.branch) { checkBranchAccess(c, old); if (cfg.number || lockedBranch(c)) delete row.branch_id; }
     cfg.before?.(row, old);
     if (cfg.touch) row.updated_at = new Date().toISOString().replace('T', ' ').slice(0, 19);
     const keys = Object.keys(row);
@@ -413,6 +457,7 @@ for (const [name, cfg] of Object.entries(RESOURCES)) {
   });
 
   app.delete(`/api/${name}/:id`, writeGuard, async (c) => {
+    if (cfg.branch) checkBranchAccess(c, await first(c.env.DB, `SELECT branch_id FROM ${name} WHERE id = ?`, c.req.param('id')));
     await run(c.env.DB, `DELETE FROM ${name} WHERE id = ?`, c.req.param('id'));
     return c.json({ ok: true });
   });
@@ -469,27 +514,30 @@ const decorate = (d) => ({ ...parseExtra(d), items: JSON.parse(d.items || '[]'),
 
 app.get('/api/documents', staffOnly, async (c) => {
   const type = c.req.query('type');
-  const rows = type
-    ? await all(c.env.DB, `${DOC_SELECT} WHERE d.type = ? ORDER BY d.date DESC, d.id DESC`, type)
-    : await all(c.env.DB, `${DOC_SELECT} ORDER BY d.date DESC, d.id DESC`);
+  const [bw, bargs] = branchWhere(branchScope(c), 'd.branch_id');
+  const where = [type && 'd.type = ?', bw].filter(Boolean);
+  const rows = await all(c.env.DB, `${DOC_SELECT} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY d.date DESC, d.id DESC`,
+    ...(type ? [type] : []), ...bargs);
   return c.json(rows.map(decorate));
 });
 
 async function fullDoc(db, where, arg) {
   const d = await first(db, `${DOC_SELECT} WHERE ${where}`, arg);
   if (!d) return null;
-  const [client, payments, source, children] = await Promise.all([
+  const [client, payments, source, children, branch] = await Promise.all([
     d.client_id ? first(db, 'SELECT * FROM clients WHERE id = ?', d.client_id) : null,
     all(db, "SELECT id, number, date, amount, mode, reference, share_token FROM payments WHERE document_id = ? AND direction = 'in' ORDER BY date", d.id),
     d.source_id ? first(db, 'SELECT id, type, number FROM documents WHERE id = ?', d.source_id) : null,
     all(db, 'SELECT id, type, number FROM documents WHERE source_id = ?', d.id),
+    d.branch_id ? first(db, 'SELECT * FROM branches WHERE id = ?', d.branch_id) : null,
   ]);
-  return { ...decorate(d), client, payments, source, children };
+  return { ...decorate(d), client, payments, source, children, branch };
 }
 
 app.get('/api/documents/:id', staffOnly, async (c) => {
   const d = await fullDoc(c.env.DB, 'd.id = ?', c.req.param('id'));
   if (!d) fail(404, 'Document not found.');
+  checkBranchAccess(c, d);
   return c.json(d);
 });
 
@@ -511,9 +559,9 @@ function docRow(b) {
 }
 
 // Inserts a numbered row. If two people save at the same moment and get the same number, it takes the next one.
-async function insertNumbered(db, table, row, kind) {
+async function insertNumbered(db, table, row, kind, code = null) {
   for (let attempt = 0; ; attempt++) {
-    row.number = await nextNumber(db, kind, row.date || today());
+    row.number = await nextNumber(db, kind, row.date || today(), code);
     const keys = Object.keys(row);
     try {
       const r = await run(db, `INSERT INTO ${table} (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`, ...keys.map((k) => row[k]));
@@ -529,7 +577,8 @@ async function insertDoc(db, type, b, userId, extra = {}) {
   const row = { ...docRow(b), type, status: b.status || 'draft',
     share_token: randomToken(16), created_by: userId, source_id: b.source_id || null, ...extra };
   if (!DOC_STATUSES[type].includes(row.status)) row.status = 'draft';
-  return insertNumbered(db, 'documents', row, type);
+  row.branch_id = row.branch_id ?? (b.branch_id || null);
+  return insertNumbered(db, 'documents', row, type, await branchCode(db, row.branch_id));
 }
 
 app.post('/api/documents', staffOnly, async (c) => {
@@ -537,7 +586,7 @@ app.post('/api/documents', staffOnly, async (c) => {
   if (!DOC_STATUSES[b.type]) fail(400, 'Unknown document type.');
   if (!b.client_id) fail(400, 'Choose a client.');
   if (!b.items?.length) fail(400, 'Add at least one item.');
-  const id = await insertDoc(c.env.DB, b.type, b, c.get('user').id);
+  const id = await insertDoc(c.env.DB, b.type, { ...b, branch_id: lockedBranch(c) || b.branch_id || null }, c.get('user').id);
   return c.json(await fullDoc(c.env.DB, 'd.id = ?', id));
 });
 
@@ -545,6 +594,7 @@ app.put('/api/documents/:id', staffOnly, async (c) => {
   const id = c.req.param('id');
   const old = await first(c.env.DB, 'SELECT * FROM documents WHERE id = ?', id);
   if (!old) fail(404, 'Document not found.');
+  checkBranchAccess(c, old);
   const b = await c.req.json();
   const row = { ...docRow({ ...JSON.parse(JSON.stringify({ ...old, items: JSON.parse(old.items), extra: JSON.parse(old.extra || '{}') })), ...b }) };
   if (b.status && DOC_STATUSES[old.type].includes(b.status)) row.status = b.status;
@@ -556,6 +606,7 @@ app.put('/api/documents/:id', staffOnly, async (c) => {
 
 app.delete('/api/documents/:id', staffOnly, async (c) => {
   const id = c.req.param('id');
+  checkBranchAccess(c, await first(c.env.DB, 'SELECT branch_id FROM documents WHERE id = ?', id));
   const paid = await first(c.env.DB, 'SELECT COUNT(*) n FROM payments WHERE document_id = ?', id);
   if (paid.n) fail(409, 'This invoice has payments recorded. Delete the payments first, or cancel the invoice instead.');
   await run(c.env.DB, 'DELETE FROM documents WHERE id = ?', id);
@@ -564,6 +615,7 @@ app.delete('/api/documents/:id', staffOnly, async (c) => {
 
 app.post('/api/documents/:id/sent', staffOnly, async (c) => {
   const id = c.req.param('id');
+  checkBranchAccess(c, await first(c.env.DB, 'SELECT branch_id FROM documents WHERE id = ?', id));
   await run(c.env.DB, `UPDATE documents SET sent_at = datetime('now'),
      status = CASE WHEN status = 'draft' THEN (CASE type WHEN 'sale_order' THEN 'confirmed' ELSE 'sent' END) ELSE status END WHERE id = ?`, id);
   return c.json(await fullDoc(c.env.DB, 'd.id = ?', id));
@@ -575,6 +627,7 @@ app.post('/api/documents/:id/convert', staffOnly, async (c) => {
   const { to } = await c.req.json();
   const src = await first(db, 'SELECT * FROM documents WHERE id = ?', c.req.param('id'));
   if (!src) fail(404, 'Document not found.');
+  checkBranchAccess(c, src);
   if (!DOC_STATUSES[to] || to === src.type) fail(400, 'Choose what to convert into.');
   const s = await getSettings(db);
   const date = today();
@@ -596,16 +649,19 @@ const PAY_SELECT = `SELECT p.*, cl.name client_name, cl.phone client_phone, cl.e
 
 app.get('/api/payments', staffOnly, async (c) => {
   const dir = c.req.query('direction');
-  const rows = dir
-    ? await all(c.env.DB, `${PAY_SELECT} WHERE p.direction = ? ORDER BY p.date DESC, p.id DESC`, dir)
-    : await all(c.env.DB, `${PAY_SELECT} ORDER BY p.date DESC, p.id DESC`);
+  const [bw, bargs] = branchWhere(branchScope(c), 'p.branch_id');
+  const where = [dir && 'p.direction = ?', bw].filter(Boolean);
+  const rows = await all(c.env.DB, `${PAY_SELECT} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY p.date DESC, p.id DESC`,
+    ...(dir ? [dir] : []), ...bargs);
   return c.json(rows.map(parseExtra));
 });
 
 app.get('/api/payments/:id', staffOnly, async (c) => {
   const p = await first(c.env.DB, `${PAY_SELECT} WHERE p.id = ?`, c.req.param('id'));
   if (!p) fail(404, 'Payment not found.');
-  return c.json(parseExtra(p));
+  checkBranchAccess(c, p);
+  const branch = p.branch_id ? await first(c.env.DB, 'SELECT * FROM branches WHERE id = ?', p.branch_id) : null;
+  return c.json({ ...parseExtra(p), branch });
 });
 
 const PAY_COLS = ['date', 'client_id', 'party', 'document_id', 'expense_id', 'amount', 'mode', 'reference', 'category_id', 'notes', 'extra'];
@@ -614,8 +670,8 @@ async function payRow(db, b) {
   const row = cleanRow({ cols: PAY_COLS }, b);
   if (!(Number(row.amount) > 0)) fail(400, 'Enter an amount greater than zero.');
   if (row.document_id) {
-    const d = await first(db, 'SELECT client_id FROM documents WHERE id = ?', row.document_id);
-    if (d) row.client_id = d.client_id;
+    const d = await first(db, 'SELECT client_id, branch_id FROM documents WHERE id = ?', row.document_id);
+    if (d) { row.client_id = d.client_id; row._doc_branch = d.branch_id; }
   }
   return row;
 }
@@ -627,19 +683,25 @@ app.post('/api/payments', staffOnly, async (c) => {
   row.date = row.date || today();
   row.direction = b.direction;
   row.share_token = randomToken(16);
-  const id = await insertNumbered(c.env.DB, 'payments', row, b.direction === 'in' ? 'payment_in' : 'payment_out');
+  // A payment against an invoice belongs to that invoice's branch.
+  row.branch_id = lockedBranch(c) || row._doc_branch || b.branch_id || null;
+  delete row._doc_branch;
+  const id = await insertNumbered(c.env.DB, 'payments', row, b.direction === 'in' ? 'payment_in' : 'payment_out', await branchCode(c.env.DB, row.branch_id));
   return c.json(parseExtra(await first(c.env.DB, `${PAY_SELECT} WHERE p.id = ?`, id)));
 });
 
 app.put('/api/payments/:id', staffOnly, async (c) => {
   const id = c.req.param('id');
+  checkBranchAccess(c, await first(c.env.DB, 'SELECT branch_id FROM payments WHERE id = ?', id));
   const row = await payRow(c.env.DB, await c.req.json());
+  delete row._doc_branch;
   const keys = Object.keys(row);
   await run(c.env.DB, `UPDATE payments SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, ...keys.map((k) => row[k]), id);
   return c.json(parseExtra(await first(c.env.DB, `${PAY_SELECT} WHERE p.id = ?`, id)));
 });
 
 app.delete('/api/payments/:id', staffOnly, async (c) => {
+  checkBranchAccess(c, await first(c.env.DB, 'SELECT branch_id FROM payments WHERE id = ?', c.req.param('id')));
   await run(c.env.DB, 'DELETE FROM payments WHERE id = ?', c.req.param('id'));
   return c.json({ ok: true });
 });
@@ -688,23 +750,26 @@ app.get('/api/dashboard', staffOnly, async (c) => {
   const t = today();
   const monthStart = t.slice(0, 8) + '01';
   const sixAgo = addMonths(monthStart, -5);
+  const scope = branchScope(c);
+  // SQL condition for the branch filter (scope is a number from branchScope, so it is safe to inline).
+  const bf = (col) => (scope === undefined ? '1=1' : scope === 0 ? `${col} IS NULL` : `${col} = ${Number(scope)}`);
   const [invoices, inMonth, outMonth, expMonth, subs, leads, tasks, payIn, payOut, exps, renewals, followUps, projects, recentDocs] = await Promise.all([
-    all(db, `${DOC_SELECT} WHERE d.type = 'invoice' AND d.status NOT IN ('draft','cancelled')`),
-    first(db, "SELECT COALESCE(SUM(amount),0) v FROM payments WHERE direction='in' AND date >= ?", monthStart),
-    first(db, "SELECT COALESCE(SUM(amount),0) v FROM payments WHERE direction='out' AND date >= ?", monthStart),
-    first(db, 'SELECT COALESCE(SUM(amount),0) v FROM expenses WHERE date >= ?', monthStart),
+    all(db, `${DOC_SELECT} WHERE d.type = 'invoice' AND d.status NOT IN ('draft','cancelled') AND ${bf('d.branch_id')}`),
+    first(db, `SELECT COALESCE(SUM(amount),0) v FROM payments WHERE direction='in' AND date >= ? AND ${bf('branch_id')}`, monthStart),
+    first(db, `SELECT COALESCE(SUM(amount),0) v FROM payments WHERE direction='out' AND date >= ? AND ${bf('branch_id')}`, monthStart),
+    first(db, `SELECT COALESCE(SUM(amount),0) v FROM expenses WHERE date >= ? AND ${bf('branch_id')}`, monthStart),
     first(db, "SELECT COALESCE(SUM(amount),0) mrr, COUNT(*) n FROM subscriptions WHERE status='active'"),
-    all(db, 'SELECT status, COUNT(*) n, COALESCE(SUM(value),0) v FROM leads GROUP BY status'),
+    all(db, `SELECT status, COUNT(*) n, COALESCE(SUM(value),0) v FROM leads WHERE ${bf('branch_id')} GROUP BY status`),
     first(db, `SELECT SUM(status != 'done') open, SUM(status != 'done' AND due_date < ?) overdue, SUM(status = 'done' AND completed_at >= ?) done_month FROM tasks`, t, monthStart),
-    all(db, "SELECT substr(date,1,7) m, SUM(amount) v FROM payments WHERE direction='in' AND date >= ? GROUP BY m", sixAgo),
-    all(db, "SELECT substr(date,1,7) m, SUM(amount) v FROM payments WHERE direction='out' AND date >= ? GROUP BY m", sixAgo),
-    all(db, 'SELECT substr(date,1,7) m, SUM(amount) v FROM expenses WHERE date >= ? GROUP BY m', sixAgo),
+    all(db, `SELECT substr(date,1,7) m, SUM(amount) v FROM payments WHERE direction='in' AND date >= ? AND ${bf('branch_id')} GROUP BY m`, sixAgo),
+    all(db, `SELECT substr(date,1,7) m, SUM(amount) v FROM payments WHERE direction='out' AND date >= ? AND ${bf('branch_id')} GROUP BY m`, sixAgo),
+    all(db, `SELECT substr(date,1,7) m, SUM(amount) v FROM expenses WHERE date >= ? AND ${bf('branch_id')} GROUP BY m`, sixAgo),
     all(db, `SELECT s.*, cl.name client_name FROM subscriptions s JOIN clients cl ON cl.id = s.client_id
              WHERE s.status = 'active' AND s.next_due_date <= ? ORDER BY s.next_due_date LIMIT 8`, addDays(t, 14)),
     all(db, `SELECT id, name, company, phone, follow_up_date, status FROM leads
-             WHERE status NOT IN ('won','lost') AND follow_up_date IS NOT NULL AND follow_up_date <= ? ORDER BY follow_up_date LIMIT 8`, addDays(t, 3)),
-    all(db, `${RESOURCES.projects.list} WHERE p.status IN ${ACTIVE_PROJECT} ORDER BY p.end_date LIMIT 6`),
-    all(db, `${DOC_SELECT} ORDER BY d.created_at DESC, d.id DESC LIMIT 6`),
+             WHERE status NOT IN ('won','lost') AND follow_up_date IS NOT NULL AND follow_up_date <= ? AND ${bf('branch_id')} ORDER BY follow_up_date LIMIT 8`, addDays(t, 3)),
+    all(db, `${RESOURCES.projects.list} WHERE p.status IN ${ACTIVE_PROJECT} AND ${bf('p.branch_id')} ORDER BY p.end_date LIMIT 6`),
+    all(db, `${DOC_SELECT} WHERE ${bf('d.branch_id')} ORDER BY d.created_at DESC, d.id DESC LIMIT 6`),
   ]);
   const inv = invoices.map(decorate);
   const months = [];
@@ -779,7 +844,8 @@ app.get('/api/public/receipts/:token', async (c) => {
   if (!p) fail(404, 'This receipt is not available.');
   const client = p.client_id ? await first(c.env.DB, 'SELECT * FROM clients WHERE id = ?', p.client_id) : null;
   const { notes, category_name, category_color, expense_id, is_demo, ...pay } = parseExtra(p);
-  return c.json({ payment: { ...pay, client: publicClient(client) }, settings: publicSettings(await getSettings(c.env.DB)) });
+  const branch = p.branch_id ? await first(c.env.DB, 'SELECT * FROM branches WHERE id = ?', p.branch_id) : null;
+  return c.json({ payment: { ...pay, client: publicClient(client), branch }, settings: publicSettings(await getSettings(c.env.DB)) });
 });
 
 registerSending(app, { staffOnly, fail });

@@ -5,7 +5,7 @@ import { all, first, run, getSettings } from './db.js';
 import { randomToken } from './auth.js';
 
 // Parents before children, so a restore can insert in this order and delete in reverse.
-export const BACKUP_TABLES = ['users', 'settings', 'categories', 'custom_fields', 'services', 'clients', 'leads', 'lead_activities',
+export const BACKUP_TABLES = ['branches', 'users', 'settings', 'categories', 'custom_fields', 'services', 'clients', 'leads', 'lead_activities',
   'projects', 'tasks', 'documents', 'expenses', 'payments', 'subscriptions', 'subscription_invoices', 'outbox'];
 const FORMAT = 'webapp-studio-erp-backup';
 const SCOPE = 'https://www.googleapis.com/auth/drive.file';

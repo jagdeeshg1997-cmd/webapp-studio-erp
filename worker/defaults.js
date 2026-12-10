@@ -23,6 +23,8 @@ export const DEFAULT_SETTINGS = {
   },
   automation: { auto_draft_subscriptions: false },
   backup: { keep: 30 },
+  // Thermal receipt printer (58 mm / 80 mm). Off until switched on in Settings → Documents.
+  thermal: { enabled: false, width: '80', show_qr: true, footer: 'Thank you! Visit again.' },
   portal: { enabled: true, show_tasks: true, show_documents: true },
   email: { from_name: 'Webapp Studio', from_address: 'billing@webappstudio.in', reply_to: 'jagi@webappstudio.in' },
   share: {

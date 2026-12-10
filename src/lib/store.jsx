@@ -35,8 +35,10 @@ export function AppProvider({ user, children, onSignOut }) {
   const cats = useCallback((module) => (lookups?.categories || []).filter((c) => c.module === module), [lookups]);
   const fields = useCallback((module) => (lookups?.custom_fields || []).filter((c) => c.module === module), [lookups]);
   const clientById = useCallback((id) => lookups?.clients.find((c) => c.id === Number(id)), [lookups]);
+  const branches = lookups?.branches || [];
+  const branchById = useCallback((id) => (lookups?.branches || []).find((b) => b.id === Number(id)) || null, [lookups]);
   return (
-    <AppCtx.Provider value={{ user, lookups, settings, setSettings, refresh, cats, fields, clientById, onSignOut, isAdmin: user.role === 'admin' }}>
+    <AppCtx.Provider value={{ user, lookups, settings, setSettings, refresh, cats, fields, clientById, branches, branchById, onSignOut, isAdmin: user.role === 'admin' }}>
       {children}
     </AppCtx.Provider>
   );

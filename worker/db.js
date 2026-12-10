@@ -41,10 +41,12 @@ const SEQ_SOURCES = {
 };
 
 // Professional numbering: WS-Q-2026-001 (resets each financial year, April–March)
-export async function nextNumber(db, kind, dateStr) {
+// A branch with a code gets its own series: WS-HSR-INV-2026-001. The main office keeps WS-INV-2026-001.
+export async function nextNumber(db, kind, dateStr, branchCode = null) {
   const s = await getSettings(db);
   const n = s.numbering;
-  const prefix = `${n.prefix ? n.prefix + '-' : ''}${n[kind]}-${fyStartYear(dateStr)}-`;
+  const code = branchCode ? String(branchCode).toUpperCase().replace(/[^A-Z0-9]/g, '') : '';
+  const prefix = `${n.prefix ? n.prefix + '-' : ''}${code ? code + '-' : ''}${n[kind]}-${fyStartYear(dateStr)}-`;
   const [table, where] = SEQ_SOURCES[kind];
   const rows = await all(db, `SELECT number FROM ${table} WHERE ${where} AND number LIKE ?`, prefix + '%');
   let max = 0;

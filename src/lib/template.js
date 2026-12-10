@@ -21,7 +21,7 @@ export function messageVars({ doc, payment, client, settings }) {
   const b = settings.business;
   const base = {
     client: doc?.attn || client?.contact_person || client?.name || payment?.client_name || '',
-    business: b.name, owner: b.owner, phone: b.phone, website: b.website, email: b.email,
+    business: b.branch ? `${b.name} (${b.branch})` : b.name, owner: b.owner, phone: b.whatsapp || b.phone, website: b.website, email: b.email,
   };
   if (payment) {
     return { ...base, doc: 'Receipt', number: payment.number, total: num(payment.amount), date: longDate(payment.date),

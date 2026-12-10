@@ -1,3 +1,4 @@
+import { settingsFor } from '../lib/branch.js';
 import { useEffect, useRef, useState } from 'react';
 import { Download, Phone, MessageCircle, Printer } from 'lucide-react';
 import { money, cleanPhone } from '../lib/format.js';
@@ -21,7 +22,7 @@ function PublicFrame({ settings, number, children, sheet, summary }) {
       <header className="public-top">
         <img src="/logo-reverse.svg" alt={b.name} />
         <div className="row">
-          {b.phone && <a className="btn sm wa hide-sm" href={`https://wa.me/${cleanPhone(b.phone)}?text=${encodeURIComponent(`Hi, regarding ${number}`)}`} target="_blank" rel="noreferrer"><MessageCircle />WhatsApp us</a>}
+          {b.phone && <a className="btn sm wa hide-sm" href={`https://wa.me/${cleanPhone(b.whatsapp || b.phone)}?text=${encodeURIComponent(`Hi, regarding ${number}`)}`} target="_blank" rel="noreferrer"><MessageCircle />WhatsApp us</a>}
           <Button size="sm" icon={Printer} onClick={() => window.print()} className="hide-sm">Print</Button>
           <Button size="sm" variant="primary" icon={Download} onClick={download} loading={busy}>Download PDF</Button>
         </div>
@@ -46,7 +47,8 @@ export function PublicDocument({ token }) {
   }, [token]);
   if (err) return <div className="center-load"><div className="alert error">{err}</div></div>;
   if (!d) return <Loading />;
-  const { doc, settings } = d;
+  const { doc } = d;
+  const settings = settingsFor(d.settings, doc.branch);
   document.title = `${DOC_LABELS[doc.type]} ${doc.number} · ${settings.business.name}`;
   const sheet = <DocumentSheet doc={doc} client={doc.client} settings={settings} />;
   const due = doc.type === 'invoice' && ['unpaid', 'partial', 'overdue'].includes(doc.state);
@@ -66,6 +68,7 @@ export function PublicReceipt({ token }) {
   }, [token]);
   if (err) return <div className="center-load"><div className="alert error">{err}</div></div>;
   if (!d) return <Loading />;
-  const sheet = <ReceiptSheet payment={d.payment} settings={d.settings} />;
-  return <PublicFrame settings={d.settings} number={d.payment.number} sheet={sheet}>{sheet}</PublicFrame>;
+  const rs = settingsFor(d.settings, d.payment.branch);
+  const sheet = <ReceiptSheet payment={d.payment} settings={rs} />;
+  return <PublicFrame settings={rs} number={d.payment.number} sheet={sheet}>{sheet}</PublicFrame>;
 }
