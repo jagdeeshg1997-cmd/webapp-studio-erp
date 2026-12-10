@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { Building2, Percent, Hash, Landmark, FileText, Share2, Tags, SlidersHorizontal, Users, Globe, Database, Plus, Trash2, Pencil, AlertTriangle } from 'lucide-react';
+import { Building2, Percent, Hash, Landmark, FileText, Share2, Tags, SlidersHorizontal, Users, Globe, Database, CloudUpload, Plus, Trash2, Pencil, AlertTriangle } from 'lucide-react';
 import { useApp, useFetch, go } from '../lib/store.jsx';
 import { api } from '../lib/api.js';
 import { shortDate } from '../lib/format.js';
 import { Button, Card, Field, Switch, Loading, Badge, Modal, ColorPicker, useUi, Avatar, label } from '../components/ui.jsx';
 import { fyStartYear } from '../../shared/calc.js';
 import { useSendingStatus } from '../components/Sending.jsx';
+import BackupSettings from '../components/BackupSettings.jsx';
 
 const TABS = [
   { id: 'business', label: 'Business', icon: Building2 },
@@ -18,6 +19,7 @@ const TABS = [
   { id: 'fields', label: 'Custom fields', icon: SlidersHorizontal },
   { id: 'users', label: 'Users & access', icon: Users },
   { id: 'portal', label: 'Client portal', icon: Globe },
+  { id: 'backup', label: 'Backup', icon: CloudUpload },
   { id: 'data', label: 'Demo data', icon: Database },
 ];
 
@@ -45,6 +47,7 @@ export default function Settings({ tab = 'business' }) {
       {tab === 'fields' && <CustomFields />}
       {tab === 'users' && <UsersAdmin />}
       {tab === 'portal' && <PortalSettings />}
+      {tab === 'backup' && <BackupSettings />}
       {tab === 'data' && <DemoData />}
     </>
   );

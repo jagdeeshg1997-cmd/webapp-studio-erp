@@ -22,6 +22,7 @@ export const DEFAULT_SETTINGS = {
     invoice: 'Please pay within the due date.\nPayments by UPI or bank transfer to the account shown.\nThis is a computer generated document.',
   },
   automation: { auto_draft_subscriptions: false },
+  backup: { keep: 30 },
   portal: { enabled: true, show_tasks: true, show_documents: true },
   email: { from_name: 'Webapp Studio', from_address: 'billing@webappstudio.in', reply_to: 'jagi@webappstudio.in' },
   share: {

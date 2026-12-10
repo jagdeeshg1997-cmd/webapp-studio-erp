@@ -18,8 +18,9 @@
       "migrations_dir": "migrations"
     }
   ],
-  // Daily at 07:00 IST. Only creates draft invoices if Settings → Documents → Automation is switched on.
-  "triggers": { "crons": ["30 1 * * *"] },
+  // 07:00 IST: drafts due subscription invoices (only if switched on in Settings → Documents).
+  // 02:00 IST: automatic Google Drive backup, every day.
+  "triggers": { "crons": ["30 1 * * *", "30 20 * * *"] },
   // The app's address. Cloudflare creates the DNS record and certificate on deploy (webappstudio.in must be on this Cloudflare account).
   "routes": [{ "pattern": "erp.webappstudio.in", "custom_domain": true }],
   "observability": { "enabled": true }

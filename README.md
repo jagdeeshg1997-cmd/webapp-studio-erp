@@ -70,6 +70,21 @@ Emails go through [Resend](https://resend.com) (free for up to 3,000 emails a mo
 
 Every Send opens with **WhatsApp / other apps** selected. It shows the message (greeting, number, amount, due date, payment details) for you to edit, then opens your device's share menu with the PDF attached. Pick WhatsApp, WhatsApp Business, Gmail or any other app and choose the contact there. This works on phones and in Chrome or Edge on Windows and Mac. Where a browser can't open the share menu, the PDF downloads and the message is copied so you can attach and paste it.
 
+## Daily backup to Google Drive
+
+Every night at **2:00 AM IST** the ERP saves all its data to a folder called *Webapp Studio ERP Backups* in your Google Drive and keeps the last 30. There is no switch to remember: once Drive is connected it just runs. Settings → Backup shows the last backup, and has *Back up now*, *Download a backup now* and *Restore from a backup file*.
+
+One-time setup (about 10 minutes):
+
+1. Open [console.cloud.google.com](https://console.cloud.google.com), signed in with the Google account that should hold the backups. Create a project named `Webapp Studio ERP`.
+2. **APIs & Services → Library**: search *Google Drive API* and press **Enable**.
+3. **APIs & Services → OAuth consent screen** (Google Auth Platform): app name `Webapp Studio ERP`, your email as support and developer contact, audience **External**. Under **Data access** add the scope `.../auth/drive.file`. Then under **Audience** press **Publish app** (so the connection doesn't expire after 7 days; this scope needs no Google review).
+4. **Clients → Create client**: type *Web application*, authorised redirect URI `https://erp.webappstudio.in/api/backup/google/callback`. Copy the Client ID and Client secret.
+5. In Cloudflare, Worker **webapp-studio-erp → Settings → Variables and Secrets**, add two secrets: `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. Redeploy.
+6. In the ERP, **Settings → Backup → Connect Google Drive** and allow access. The first backup is made straight away.
+
+The ERP can only see the files it creates in Drive, nothing else. Cloudflare D1 also keeps its own 30-day point-in-time history (Storage & Databases → D1 → webapp-studio-erp → Time Travel) as a second safety net.
+
 ## Run it on your computer
 
 ```bash

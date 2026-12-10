@@ -7,11 +7,13 @@ import { computeTotals, r2 } from '../shared/calc.js';
 import { loadDemo, clearDemo, demoCounts } from './demo.js';
 import { seedRealData } from './realdata.js';
 import { registerSending } from './sending.js';
+import { registerBackup, runBackup } from './backup.js';
 
 const app = new Hono();
 const COOKIE = 'ws_session';
 const SESSION_DAYS = 30;
 const STAFF = ['admin', 'staff'];
+const BACKUP_CRON = '30 20 * * *';
 const ACTIVE_PROJECT = "('planning','active','on_hold')";
 
 class HttpError extends Error {
@@ -781,18 +783,27 @@ app.get('/api/public/receipts/:token', async (c) => {
 });
 
 registerSending(app, { staffOnly, fail });
+registerBackup(app, { adminOnly, fail });
 
 app.all('/api/*', (c) => c.json({ error: 'Not found.' }, 404));
 
 export default {
   fetch: app.fetch,
   // Optional daily job (see wrangler.jsonc "triggers"): drafts invoices for subscriptions that are due.
-  async scheduled(_event, env) {
+  async scheduled(event, env) {
+    // 2:00 AM IST: automatic Google Drive backup, every day, whenever Drive is connected. No switch to remember.
+    if (event.cron === BACKUP_CRON) {
+      const st = await first(env.DB, 'SELECT refresh_token FROM backup_state WHERE id = 1');
+      if (st?.refresh_token) await runBackup(env).catch((e) => console.error('Backup failed:', e.message));
+      return;
+    }
     await run(env.DB, "DELETE FROM sessions WHERE expires_at < ?", new Date().toISOString());
     await run(env.DB, "DELETE FROM login_attempts WHERE at < datetime('now', '-1 day')");
     const s = await getSettings(env.DB);
-    if (!s.automation.auto_draft_subscriptions) return;
-    const due = await all(env.DB, "SELECT * FROM subscriptions WHERE status = 'active' AND next_due_date <= ?", today());
-    for (const sub of due) await invoiceSubscription(env.DB, sub, null);
+    if (s.automation.auto_draft_subscriptions) {
+      const due = await all(env.DB, "SELECT * FROM subscriptions WHERE status = 'active' AND next_due_date <= ?", today());
+      for (const sub of due) await invoiceSubscription(env.DB, sub, null);
+    }
+
   },
 };
