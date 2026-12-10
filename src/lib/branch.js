@@ -11,13 +11,15 @@ export function settingsFor(settings, branch) {
   const pick = (v, fallback) => (v === null || v === undefined || v === '' ? fallback : v);
   const b = settings.business;
   const hasOwnBank = !!(branch.upi_id || branch.account_no);
+  const hasAddr = !!(branch.address || branch.city || branch.pincode);
   return {
     ...settings,
     business: {
       ...b,
       branch: branch.name,
-      address: pick(branch.address, b.address), city: pick(branch.city, b.city), state: pick(branch.state, b.state),
-      pincode: pick(branch.pincode, b.pincode), phone: pick(branch.phone, b.phone), email: pick(branch.email, b.email),
+      // The address is used as a whole: a branch with any address field never mixes in the main office's lines.
+      ...(hasAddr ? { address: branch.address || '', city: branch.city || '', state: branch.state || b.state, pincode: branch.pincode || '' } : {}),
+      phone: pick(branch.phone, b.phone), email: pick(branch.email, b.email),
       whatsapp: pick(branch.whatsapp, pick(branch.phone, b.whatsapp)),
     },
     gst: branch.gstin ? { ...settings.gst, gstin: branch.gstin } : settings.gst,
