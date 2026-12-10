@@ -704,7 +704,7 @@ app.get('/api/public/receipts/:token', async (c) => {
   return c.json({ payment: { ...parseExtra(p), client }, settings: publicSettings(await getSettings(c.env.DB)) });
 });
 
-registerSending(app, { staffOnly, adminOnly, fail });
+registerSending(app, { staffOnly, fail });
 
 app.all('/api/*', (c) => c.json({ error: 'Not found.' }, 404));
 

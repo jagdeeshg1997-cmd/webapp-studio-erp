@@ -5,7 +5,7 @@ import { api } from '../lib/api.js';
 import { shortDate } from '../lib/format.js';
 import { Button, Card, Field, Switch, Loading, Badge, Modal, ColorPicker, useUi, Avatar, label } from '../components/ui.jsx';
 import { fyStartYear } from '../../shared/calc.js';
-import { WhatsAppPanel, useSendingStatus } from '../components/Sending.jsx';
+import { useSendingStatus } from '../components/Sending.jsx';
 
 const TABS = [
   { id: 'business', label: 'Business', icon: Building2 },
@@ -367,12 +367,10 @@ function DemoData() {
 }
 
 function SendingSettings() {
-  const [status, reload] = useSendingStatus(5000);
+  const [status] = useSendingStatus(60000);
   return (
     <div className="stack">
-      <Card title="WhatsApp" sub="Invoices, quotations and receipts go out as a PDF from your own WhatsApp number.">
-        <WhatsAppPanel status={status} reload={reload} />
-      </Card>
+      <div className="alert info"><Share2 /><div><b>WhatsApp and other apps:</b> Send → Share via app opens your phone's or laptop's share menu with the PDF attached. Pick WhatsApp, WhatsApp Business, Gmail or any app. Nothing to set up.</div></div>
       <Card title="Email" sub="PDFs are attached to the email.">
         {status && !status.email.configured && <div className="alert warn mb16"><AlertTriangle /><div>Email sending needs the <b>RESEND_API_KEY</b> secret in Cloudflare. See the README under “Email sending”.</div></div>}
         {status?.email.configured && <div className="alert info mb16">Email sending is set up.</div>}
@@ -380,8 +378,8 @@ function SendingSettings() {
       </Card>
       <Card title="Message templates" sub="Pre-filled in the Send window, where you can still edit them. Placeholders: {client} {number} {total} {balance} {due_date} {valid_until} {delivery} {payment_details} {owner} {phone}. A line is left out when its details are empty.">
         <SectionForm section="share" bare fields={[
-          ['wa_invoice', 'WhatsApp: invoice', true, 'textarea'], ['wa_quotation', 'WhatsApp: quotation', true, 'textarea'],
-          ['wa_sale_order', 'WhatsApp: sale order', true, 'textarea'], ['wa_receipt', 'WhatsApp: payment receipt', true, 'textarea'],
+          ['wa_invoice', 'Share message: invoice', true, 'textarea'], ['wa_quotation', 'Share message: quotation', true, 'textarea'],
+          ['wa_sale_order', 'Share message: sale order', true, 'textarea'], ['wa_receipt', 'Share message: payment receipt', true, 'textarea'],
           ['email_subject', 'Email subject', true], ['email_body', 'Email message', true, 'textarea'],
         ]} />
       </Card>

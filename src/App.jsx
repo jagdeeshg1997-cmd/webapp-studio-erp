@@ -21,7 +21,6 @@ import Services from './pages/Services.jsx';
 import Settings from './pages/Settings.jsx';
 import Portal from './pages/Portal.jsx';
 import { PublicDocument, PublicReceipt } from './pages/Public.jsx';
-import { WhatsAppBadge } from './components/Sending.jsx';
 
 const NAV = [
   { group: 'Overview', items: [{ to: 'dashboard', label: 'Dashboard', icon: LayoutDashboard }] },
@@ -133,7 +132,6 @@ function Shell() {
           <Button variant="ghost" icon={MenuIcon} className="menu-btn" onClick={() => setOpen(true)} aria-label="Open menu" />
           <GlobalSearch />
           <div className="grow" />
-          <WhatsAppBadge />
           <Menu trigger={(t) => <Button variant="primary" icon={Plus} onClick={t}>New</Button>}>
             <button onClick={() => go('/leads?new=1')}><Users />Lead / enquiry</button>
             <button onClick={() => go('/doc/new?type=quotation')}><FileText />Quotation</button>

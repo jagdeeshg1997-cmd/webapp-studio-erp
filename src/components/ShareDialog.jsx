@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { MessageCircle, Mail, Download, Paperclip, AlertTriangle, CheckCircle2, Loader2, Share2 } from 'lucide-react';
+import { Mail, Download, Paperclip, AlertTriangle, Loader2, Share2 } from 'lucide-react';
 import { Modal, Button, Field, Segmented, useUi } from './ui.jsx';
 import { makePdf, downloadFile, canShareFiles } from '../lib/pdf.js';
 import { renderTemplate, waTemplateKey } from '../lib/template.js';
@@ -14,14 +14,13 @@ const toBase64 = (file) => new Promise((resolve, reject) => {
 });
 
 /**
- * Sends the PDF itself as an attachment (WhatsApp via the linked number, email via the mail service).
+ * Shares the PDF itself: through the device's app picker (WhatsApp, Gmail, …) or by email from the server.
  * Nothing goes out until the person checks the recipient and message and presses Send.
  */
 export default function ShareDialog({ refType, refId, type, number, client, vars, getElement, settings, onSent, onMarkSent, onClose }) {
   const { toast } = useUi();
   const t = settings.share;
-  const [channel, setChannel] = useState(client?.phone ? 'whatsapp' : client?.email ? 'email' : 'whatsapp');
-  const [phone, setPhone] = useState(client?.phone || '');
+  const [channel, setChannel] = useState('app');
   const [email, setEmail] = useState(client?.email || '');
   const [message, setMessage] = useState(renderTemplate(t[waTemplateKey(type)] || t.wa_invoice, vars));
   const [subject, setSubject] = useState(renderTemplate(t.email_subject, vars));
@@ -35,15 +34,10 @@ export default function ShareDialog({ refType, refId, type, number, client, vars
   useEffect(() => {
     let alive = true;
     makePdf(getElement(), filename).then((f) => alive && setPdf(f)).catch((e) => alive && setErr(`Could not create the PDF: ${e.message}`));
-    api.get('/sending/status').then((s) => {
-      if (!alive) return;
-      setStatus(s);
-      if (!s.whatsapp.configured) setChannel((c) => (c === 'whatsapp' ? 'app' : c));
-    }).catch(() => {});
+    api.get('/sending/status').then((s) => alive && setStatus(s)).catch(() => {});
     return () => { alive = false; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const wa = status?.whatsapp;
   const shareViaApp = async () => {
     setBusy(true); setErr('');
     try {
@@ -68,16 +62,15 @@ export default function ShareDialog({ refType, refId, type, number, client, vars
     try {
       const r = await api.post('/send', {
         ref_type: refType, ref_id: refId, channel, filename, pdf: await toBase64(pdf),
-        to: channel === 'whatsapp' ? phone : email, message: channel === 'whatsapp' ? message : body, subject: channel === 'email' ? subject : null,
+        to: email, message: body, subject,
       });
-      toast(r.status === 'sent' ? `Emailed ${filename} to ${email}`
-        : wa?.state === 'connected' ? `Sending ${filename} on WhatsApp…` : 'Queued. It sends as soon as WhatsApp is linked.');
+      toast(r.status === 'sent' ? `Emailed ${filename} to ${email}` : 'Email queued.');
       onSent?.();
       onClose();
     } catch (e) { setErr(e.message); } finally { setBusy(false); }
   };
 
-  const ready = !!pdf && (channel === 'app' || (channel === 'whatsapp' ? phone.replace(/\D/g, '').length >= 10 : /@/.test(email)))
+  const ready = !!pdf && (channel === 'app' || /@/.test(email))
     && !(channel === 'email' && status && !status.email.configured);
 
   return (
@@ -85,19 +78,14 @@ export default function ShareDialog({ refType, refId, type, number, client, vars
       footer={<>
         <Button icon={Download} className="left" onClick={() => pdf && downloadFile(pdf)} disabled={!pdf}>Download PDF</Button>
         <Button onClick={onClose}>Cancel</Button>
-        <Button variant={channel === 'whatsapp' ? 'wa' : 'primary'} icon={channel === 'whatsapp' ? MessageCircle : channel === 'app' ? Share2 : Mail} onClick={send} loading={busy} disabled={!ready}>
-          {channel === 'whatsapp' ? 'Send PDF on WhatsApp' : channel === 'app' ? 'Choose app and share' : 'Send PDF by email'}
+        <Button variant="primary" icon={channel === 'app' ? Share2 : Mail} onClick={send} loading={busy} disabled={!ready}>
+          {channel === 'app' ? 'Choose app and share' : 'Send PDF by email'}
         </Button>
       </>}>
       <div className="stack">
-        <Segmented value={channel} onChange={setChannel} items={[{ value: 'whatsapp', label: 'WhatsApp (auto)', icon: MessageCircle }, { value: 'email', label: 'Email', icon: Mail }, { value: 'app', label: 'Share via app…', icon: Share2 }]} />
+        <Segmented value={channel} onChange={setChannel} items={[{ value: 'app', label: 'WhatsApp / other apps', icon: Share2 }, { value: 'email', label: 'Email', icon: Mail }]} />
         {err && <div className="alert error"><AlertTriangle />{err}</div>}
 
-        {channel === 'whatsapp' && wa && !wa.configured && <div className="alert warn"><AlertTriangle /><div>WhatsApp sending isn't set up on the server yet. Messages will wait in the queue. See Settings → WhatsApp & Email.</div></div>}
-        {channel === 'whatsapp' && wa?.configured && wa.state !== 'connected' && (
-          <div className="alert warn"><AlertTriangle /><div>WhatsApp is not linked right now{wa.online ? '' : ' (the helper app is offline)'}. You can still send: it waits in the queue and goes out once WhatsApp is linked. <a href="#/settings/sending" onClick={onClose}>Link WhatsApp</a></div></div>
-        )}
-        {channel === 'whatsapp' && wa?.state === 'connected' && <div className="alert info"><CheckCircle2 />Sending from your linked WhatsApp {wa.linked_as ? `(+${wa.linked_as})` : ''}.</div>}
         {channel === 'email' && status && !status.email.configured && <div className="alert warn"><AlertTriangle /><div>Email sending isn't set up yet. Add the RESEND_API_KEY secret in Cloudflare (see README), then try again.</div></div>}
 
         {channel === 'app' && (
@@ -105,11 +93,6 @@ export default function ShareDialog({ refType, refId, type, number, client, vars
         )}
         {channel === 'app' ? (
           <Field label="Message" hint="WhatsApp shows *text* in bold."><textarea className="textarea" rows={12} value={message} onChange={(e) => setMessage(e.target.value)} /></Field>
-        ) : channel === 'whatsapp' ? (
-          <>
-            <Field label="WhatsApp number" hint="10-digit Indian numbers get +91 added automatically."><input className="input" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="98765 43210" /></Field>
-            <Field label="Message sent with the PDF" hint="WhatsApp shows *text* in bold."><textarea className="textarea" rows={12} value={message} onChange={(e) => setMessage(e.target.value)} /></Field>
-          </>
         ) : (
           <>
             <Field label="To"><input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="client@example.com" /></Field>

@@ -39,10 +39,7 @@ Runs on **Cloudflare Workers** with a **D1** database. A single Worker serves bo
    - Build command: `npm run build`
    - Deploy command: `npx wrangler deploy && npx wrangler d1 migrations apply webapp-studio-erp --remote`
    - Leave the rest as is and press **Deploy**.
-4. When the deploy finishes, open **Settings → Variables and Secrets** of the Worker and add two **Secrets**:
-   - `WA_BRIDGE_TOKEN`: any long random text (30+ letters and numbers). The WhatsApp helper uses the same value.
-   - `RESEND_API_KEY`: see *Email sending* below (you can add it later).
-   Then go to **Deployments** and press **Retry / Redeploy** on the latest one so the secrets take effect.
+4. Optional, for email: open **Settings → Variables and Secrets** of the Worker and add the **Secret** `RESEND_API_KEY` (see *Email sending* below; you can add it later). Then redeploy the latest deployment so it takes effect.
 5. Open **https://erp.webappstudio.in**, create your admin account and choose whether to load demo data.
 
 From now on every push to `main` redeploys automatically.
@@ -57,7 +54,6 @@ To use a different subdomain, change `erp.webappstudio.in` in `wrangler.jsonc` a
 npm install
 npx wrangler login
 npm run deploy      # builds, deploys (creates the database) and applies migrations
-npx wrangler secret put WA_BRIDGE_TOKEN
 npx wrangler secret put RESEND_API_KEY
 ```
 
@@ -70,16 +66,9 @@ Emails go through [Resend](https://resend.com) (free for up to 3,000 emails a mo
 3. Add it to the Worker as the secret `RESEND_API_KEY` (step 4 above) and redeploy.
 4. In the ERP, Settings → WhatsApp & Email: the From address must be on the verified domain, e.g. `billing@webappstudio.in`.
 
-## WhatsApp sending (PDF attached, from your own number)
+## WhatsApp and other apps (Share via app)
 
-Cloudflare cannot keep a WhatsApp session open, so a small helper runs on your laptop. It links to your WhatsApp like WhatsApp Web, picks up the PDFs you send from the ERP and delivers them with your message. If the laptop is off, messages wait in the ERP and go out when it starts again.
-
-1. Copy the `bridge` folder to the laptop (or use the ready zip with everything installed).
-2. Copy `config.example.json` to `config.json` and fill in `erp_url` (`https://erp.webappstudio.in`) and `token` (the same `WA_BRIDGE_TOKEN`).
-3. Double-click **Start WhatsApp Helper.bat** (it needs Node.js LTS from nodejs.org).
-4. In the ERP click the WhatsApp badge at the top (or Settings → WhatsApp & Email) and scan the QR code from the studio phone: WhatsApp → Linked devices → Link a device.
-
-The badge turns green when linked. Every Send shows the message (greeting, number, amount, due date, payment details) for you to edit before it goes, and each document lists what was sent, when, and whether it was delivered. Send only bills, quotations and receipts from this number.
+Every Send opens with **WhatsApp / other apps** selected. It shows the message (greeting, number, amount, due date, payment details) for you to edit, then opens your device's share menu with the PDF attached. Pick WhatsApp, WhatsApp Business, Gmail or any other app and choose the contact there. This works on phones and in Chrome or Edge on Windows and Mac. Where a browser can't open the share menu, the PDF downloads and the message is copied so you can attach and paste it.
 
 ## Run it on your computer
 
@@ -96,7 +85,6 @@ For live reloading of the UI while you edit, run `npx wrangler dev` in one termi
 
 ```
 worker/        Cloudflare Worker (Hono): auth, API, numbering, demo data, real seed data, sending
-bridge/        WhatsApp helper that runs on your laptop
 migrations/    D1 schema
 shared/        Totals / GST / amount-in-words logic used by both the Worker and the browser
 src/           React app (pages, components, A4 document sheet, PDF + sharing)
