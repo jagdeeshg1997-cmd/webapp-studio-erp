@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
-import { hashPassword, verifyPassword, randomToken } from './auth.js';
+import { hashPassword, verifyPassword, randomToken, sha256, DUMMY_HASH } from './auth.js';
 import { all, first, run, today, addDays, addMonths, getSettings, nextNumber } from './db.js';
 import { DEFAULT_SETTINGS, DEFAULT_CATEGORIES, DEFAULT_SERVICES } from './defaults.js';
 import { computeTotals, r2 } from '../shared/calc.js';
@@ -21,6 +21,7 @@ const fail = (status, message) => { throw new HttpError(status, message); };
 
 app.onError((err, c) => {
   if (err instanceof HttpError) return c.json({ error: err.message }, err.status);
+  if (err instanceof SyntaxError) return c.json({ error: 'The request was not valid.' }, 400);
   console.error(err);
   const msg = String(err.message || err);
   if (msg.includes('UNIQUE')) return c.json({ error: 'That value already exists. Please use a different one.' }, 409);
@@ -28,13 +29,32 @@ app.onError((err, c) => {
   return c.json({ error: 'Something went wrong. Please try again.' }, 500);
 });
 
+// ---------------------------------------------------------------- request guards
+app.use('/api/*', async (c, next) => {
+  // Block cross-site writes (CSRF): a browser always sends Origin on POST/PUT/DELETE.
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(c.req.method)) {
+    const origin = c.req.header('origin');
+    const host = new URL(c.req.url).host;
+    let originHost = null;
+    try { originHost = origin ? new URL(origin).host : host; } catch { /* "null" or malformed */ }
+    if (originHost !== host) return c.json({ error: 'Cross-site request blocked.' }, 403);
+    const ct = c.req.header('content-type') || '';
+    const hasBody = Number(c.req.header('content-length') || 0) > 0 || !!c.req.header('transfer-encoding');
+    if (hasBody && !ct.includes('application/json')) return c.json({ error: 'The request was not valid.' }, 415);
+  }
+  await next();
+  c.header('Cache-Control', 'no-store');
+  c.header('X-Content-Type-Options', 'nosniff');
+  c.header('Referrer-Policy', 'no-referrer');
+});
+
 // ---------------------------------------------------------------- auth
 async function loadUser(c) {
   const token = getCookie(c, COOKIE);
-  if (!token) return null;
+  if (!token || !/^[0-9a-f]{64}$/.test(token)) return null;
   const u = await first(c.env.DB,
     `SELECT u.id, u.name, u.email, u.phone, u.role, u.client_id, u.active, s.expires_at
-     FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ?`, token);
+     FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ?`, await sha256(token));
   if (!u || !u.active || u.expires_at < new Date().toISOString()) return null;
   return u;
 }
@@ -52,7 +72,7 @@ const adminOnly = requireRole('admin');
 async function startSession(c, userId) {
   const token = randomToken(32);
   const expires = new Date(Date.now() + SESSION_DAYS * 864e5).toISOString();
-  await run(c.env.DB, 'INSERT INTO sessions (id, user_id, expires_at) VALUES (?, ?, ?)', token, userId, expires);
+  await run(c.env.DB, 'INSERT INTO sessions (id, user_id, expires_at) VALUES (?, ?, ?)', await sha256(token), userId, expires);
   await run(c.env.DB, "UPDATE users SET last_login_at = datetime('now') WHERE id = ?", userId);
   setCookie(c, COOKIE, token, {
     httpOnly: true, sameSite: 'Lax', path: '/', maxAge: SESSION_DAYS * 86400,
@@ -95,11 +115,14 @@ app.get('/api/auth/state', async (c) => {
 
 app.post('/api/auth/setup', async (c) => {
   const n = await first(c.env.DB, 'SELECT COUNT(*) n FROM users');
-  if (n.n > 0) fail(400, 'Setup is already complete.');
+  if (n.n > 0) fail(403, 'Setup is already complete.');
   const { name, email, password, phone, demo } = await c.req.json();
-  if (!name || !email || !password || password.length < 8) fail(400, 'Name, email and a password of at least 8 characters are required.');
-  const r = await run(c.env.DB, "INSERT INTO users (name, email, phone, password_hash, role) VALUES (?, ?, ?, ?, 'admin')",
+  checkUserInput({ name, email, password }, true);
+  // Insert only if there is still no user, so two setup requests at once can't both create an admin.
+  const r = await run(c.env.DB, `INSERT INTO users (name, email, phone, password_hash, role)
+    SELECT ?, ?, ?, ?, 'admin' WHERE NOT EXISTS (SELECT 1 FROM users)`,
     name.trim(), email.trim().toLowerCase(), phone || null, await hashPassword(password));
+  if (!r.meta.changes) fail(403, 'Setup is already complete.');
   await seedBasics(c.env.DB);
   await seedRealData(c.env.DB, r.meta.last_row_id);
   if (demo) await loadDemo(c.env.DB);
@@ -107,10 +130,27 @@ app.post('/api/auth/setup', async (c) => {
   return c.json({ ok: true });
 });
 
+const LOGIN_WINDOW = "datetime('now', '-15 minutes')";
+const MAX_PER_EMAIL = 5;
+const MAX_PER_IP = 20;
+
 app.post('/api/auth/login', async (c) => {
-  const { email, password } = await c.req.json();
-  const u = await first(c.env.DB, 'SELECT * FROM users WHERE email = ?', String(email || '').trim().toLowerCase());
-  if (!u || !(await verifyPassword(password || '', u.password_hash))) fail(401, 'Email or password is incorrect.');
+  const db = c.env.DB;
+  const { email: rawEmail, password } = await c.req.json();
+  const email = String(rawEmail || '').trim().toLowerCase().slice(0, 200);
+  const ip = c.req.header('cf-connecting-ip') || 'unknown';
+  const [byEmail, byIp] = await Promise.all([
+    first(db, `SELECT COUNT(*) n FROM login_attempts WHERE email = ? AND at > ${LOGIN_WINDOW}`, email),
+    first(db, `SELECT COUNT(*) n FROM login_attempts WHERE ip = ? AND at > ${LOGIN_WINDOW}`, ip),
+  ]);
+  if (byEmail.n >= MAX_PER_EMAIL || byIp.n >= MAX_PER_IP) fail(429, 'Too many wrong attempts. Please wait 15 minutes and try again.');
+  const u = await first(db, 'SELECT * FROM users WHERE email = ?', email);
+  const ok = await verifyPassword(String(password || '').slice(0, 200), u ? u.password_hash : DUMMY_HASH);
+  if (!u || !ok) {
+    await run(db, 'INSERT INTO login_attempts (email, ip) VALUES (?, ?)', email, ip);
+    fail(401, 'Email or password is incorrect.');
+  }
+  await run(db, 'DELETE FROM login_attempts WHERE email = ?', email);
   if (!u.active) fail(403, 'This account is disabled. Please contact Webapp Studio.');
   if (u.role === 'client') {
     const s = await getSettings(c.env.DB);
@@ -123,7 +163,7 @@ app.post('/api/auth/login', async (c) => {
 
 app.post('/api/auth/logout', async (c) => {
   const token = getCookie(c, COOKIE);
-  if (token) await run(c.env.DB, 'DELETE FROM sessions WHERE id = ?', token);
+  if (token) await run(c.env.DB, 'DELETE FROM sessions WHERE id = ?', await sha256(token));
   deleteCookie(c, COOKIE, { path: '/' });
   return c.json({ ok: true });
 });
@@ -132,10 +172,19 @@ app.post('/api/auth/password', requireRole(), async (c) => {
   const { current, next } = await c.req.json();
   const u = await first(c.env.DB, 'SELECT * FROM users WHERE id = ?', c.get('user').id);
   if (!(await verifyPassword(current || '', u.password_hash))) fail(400, 'Current password is incorrect.');
-  if (!next || next.length < 8) fail(400, 'New password must be at least 8 characters.');
+  checkUserInput({ password: next });
   await run(c.env.DB, 'UPDATE users SET password_hash = ? WHERE id = ?', await hashPassword(next), u.id);
+  // Sign out every other device that was using the old password.
+  await run(c.env.DB, 'DELETE FROM sessions WHERE user_id = ? AND id != ?', u.id, await sha256(getCookie(c, COOKIE)));
   return c.json({ ok: true });
 });
+
+function checkUserInput({ name, email, password }, all = false) {
+  if ((all || name !== undefined) && (!name || String(name).trim().length > 100)) fail(400, 'Enter a name (up to 100 characters).');
+  if ((all || email !== undefined) && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(email || '').trim())) fail(400, 'Enter a valid email address.');
+  if ((all || password !== undefined) && (typeof password !== 'string' || password.length < 8 || password.length > 200)) fail(400, 'Password must be 8 to 200 characters.');
+}
+const ROLES = ['admin', 'staff', 'client'];
 
 // ---------------------------------------------------------------- users (admin)
 app.get('/api/users', adminOnly, async (c) => c.json(await all(c.env.DB,
@@ -144,8 +193,8 @@ app.get('/api/users', adminOnly, async (c) => c.json(await all(c.env.DB,
 
 app.post('/api/users', adminOnly, async (c) => {
   const b = await c.req.json();
-  if (!b.name || !b.email || !b.password || b.password.length < 8) fail(400, 'Name, email and a password of at least 8 characters are required.');
-  if (!['admin', 'staff', 'client'].includes(b.role)) fail(400, 'Choose a role.');
+  checkUserInput(b, true);
+  if (!ROLES.includes(b.role)) fail(400, 'Choose a role.');
   if (b.role === 'client' && !b.client_id) fail(400, 'Pick the client this login belongs to.');
   const r = await run(c.env.DB, 'INSERT INTO users (name, email, phone, password_hash, role, client_id, active) VALUES (?, ?, ?, ?, ?, ?, ?)',
     b.name.trim(), b.email.trim().toLowerCase(), b.phone || null, await hashPassword(b.password), b.role,
@@ -160,16 +209,18 @@ app.put('/api/users/:id', adminOnly, async (c) => {
   if (id === me.id && (b.role && b.role !== 'admin' || b.active === false)) fail(400, 'You cannot demote or disable your own account.');
   const u = await first(c.env.DB, 'SELECT * FROM users WHERE id = ?', id);
   if (!u) fail(404, 'User not found.');
+  if (b.role !== undefined && !ROLES.includes(b.role)) fail(400, 'Choose a role.');
+  checkUserInput({ name: b.name, email: b.email, password: b.password || undefined });
   const role = b.role || u.role;
+  if (role === 'client' && !(b.client_id ?? u.client_id)) fail(400, 'Pick the client this login belongs to.');
   await run(c.env.DB, 'UPDATE users SET name = ?, email = ?, phone = ?, role = ?, client_id = ?, active = ? WHERE id = ?',
     b.name ?? u.name, (b.email ?? u.email).trim().toLowerCase(), b.phone ?? u.phone, role,
     role === 'client' ? (b.client_id ?? u.client_id) : null, b.active === undefined ? u.active : (b.active ? 1 : 0), id);
   if (b.password) {
-    if (b.password.length < 8) fail(400, 'Password must be at least 8 characters.');
     await run(c.env.DB, 'UPDATE users SET password_hash = ? WHERE id = ?', await hashPassword(b.password), id);
     await run(c.env.DB, 'DELETE FROM sessions WHERE user_id = ?', id);
   }
-  if (b.active === false) await run(c.env.DB, 'DELETE FROM sessions WHERE user_id = ?', id);
+  if (b.active === false || role !== u.role) await run(c.env.DB, 'DELETE FROM sessions WHERE user_id = ?', id);
   return c.json({ ok: true });
 });
 
@@ -337,10 +388,13 @@ for (const [name, cfg] of Object.entries(RESOURCES)) {
     const row = cleanRow(cfg, body);
     for (const req of cfg.required) if (row[req] === null || row[req] === undefined) fail(400, `Please fill in ${req.replace('_id', '').replace('_', ' ')}.`);
     cfg.before?.(row, null);
-    if (cfg.number) row.number = await nextNumber(c.env.DB, cfg.number, row.date);
-    const keys = Object.keys(row);
-    const r = await run(c.env.DB, `INSERT INTO ${name} (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`, ...keys.map((k) => row[k]));
-    const created = await first(c.env.DB, `${cfg.list} WHERE ${alias}.id = ?`, r.meta.last_row_id);
+    let newId;
+    if (cfg.number) newId = await insertNumbered(c.env.DB, name, row, cfg.number);
+    else {
+      const keys = Object.keys(row);
+      newId = (await run(c.env.DB, `INSERT INTO ${name} (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`, ...keys.map((k) => row[k]))).meta.last_row_id;
+    }
+    const created = await first(c.env.DB, `${cfg.list} WHERE ${alias}.id = ?`, newId);
     return c.json(parseExtra(created));
   });
 
@@ -454,13 +508,26 @@ function docRow(b) {
   };
 }
 
+// Inserts a numbered row. If two people save at the same moment and get the same number, it takes the next one.
+async function insertNumbered(db, table, row, kind) {
+  for (let attempt = 0; ; attempt++) {
+    row.number = await nextNumber(db, kind, row.date || today());
+    const keys = Object.keys(row);
+    try {
+      const r = await run(db, `INSERT INTO ${table} (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`, ...keys.map((k) => row[k]));
+      return r.meta.last_row_id;
+    } catch (e) {
+      if (attempt < 3 && String(e.message).includes('UNIQUE') && String(e.message).includes('number')) continue;
+      throw e;
+    }
+  }
+}
+
 async function insertDoc(db, type, b, userId, extra = {}) {
-  const row = { ...docRow(b), type, number: await nextNumber(db, type, b.date || today()), status: b.status || 'draft',
+  const row = { ...docRow(b), type, status: b.status || 'draft',
     share_token: randomToken(16), created_by: userId, source_id: b.source_id || null, ...extra };
   if (!DOC_STATUSES[type].includes(row.status)) row.status = 'draft';
-  const keys = Object.keys(row);
-  const r = await run(db, `INSERT INTO documents (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`, ...keys.map((k) => row[k]));
-  return r.meta.last_row_id;
+  return insertNumbered(db, 'documents', row, type);
 }
 
 app.post('/api/documents', staffOnly, async (c) => {
@@ -557,11 +624,9 @@ app.post('/api/payments', staffOnly, async (c) => {
   const row = await payRow(c.env.DB, b);
   row.date = row.date || today();
   row.direction = b.direction;
-  row.number = await nextNumber(c.env.DB, b.direction === 'in' ? 'payment_in' : 'payment_out', row.date);
   row.share_token = randomToken(16);
-  const keys = Object.keys(row);
-  const r = await run(c.env.DB, `INSERT INTO payments (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`, ...keys.map((k) => row[k]));
-  return c.json(parseExtra(await first(c.env.DB, `${PAY_SELECT} WHERE p.id = ?`, r.meta.last_row_id)));
+  const id = await insertNumbered(c.env.DB, 'payments', row, b.direction === 'in' ? 'payment_in' : 'payment_out');
+  return c.json(parseExtra(await first(c.env.DB, `${PAY_SELECT} WHERE p.id = ?`, id)));
 });
 
 app.put('/api/payments/:id', staffOnly, async (c) => {
@@ -690,18 +755,29 @@ app.get('/api/portal', requireRole('client'), async (c) => {
 function publicSettings(s) {
   return { business: s.business, gst: s.gst, bank: s.bank };
 }
+// Only what is printed on the document. Internal notes and other links stay private.
+const publicClient = (cl) => cl && {
+  name: cl.name, contact_person: cl.contact_person, phone: cl.phone, email: cl.email, address: cl.address,
+  city: cl.city, state: cl.state, pincode: cl.pincode, gstin: cl.gstin,
+};
+const TOKEN_RE = /^[0-9a-f]{32}$/;
 
 app.get('/api/public/documents/:token', async (c) => {
+  if (!TOKEN_RE.test(c.req.param('token'))) fail(404, 'This document is not available.');
   const d = await fullDoc(c.env.DB, 'd.share_token = ?', c.req.param('token'));
   if (!d || d.status === 'draft') fail(404, 'This document is not available.');
-  return c.json({ doc: d, settings: publicSettings(await getSettings(c.env.DB)) });
+  const { created_by, source, children, is_demo, ...rest } = d;
+  const doc = { ...rest, source: source && { number: source.number }, client: publicClient(d.client), payments: d.payments.map(({ share_token, ...p }) => p) };
+  return c.json({ doc, settings: publicSettings(await getSettings(c.env.DB)) });
 });
 
 app.get('/api/public/receipts/:token', async (c) => {
+  if (!TOKEN_RE.test(c.req.param('token'))) fail(404, 'This receipt is not available.');
   const p = await first(c.env.DB, `${PAY_SELECT} WHERE p.share_token = ? AND p.direction = 'in'`, c.req.param('token'));
   if (!p) fail(404, 'This receipt is not available.');
   const client = p.client_id ? await first(c.env.DB, 'SELECT * FROM clients WHERE id = ?', p.client_id) : null;
-  return c.json({ payment: { ...parseExtra(p), client }, settings: publicSettings(await getSettings(c.env.DB)) });
+  const { notes, category_name, category_color, expense_id, is_demo, ...pay } = parseExtra(p);
+  return c.json({ payment: { ...pay, client: publicClient(client) }, settings: publicSettings(await getSettings(c.env.DB)) });
 });
 
 registerSending(app, { staffOnly, fail });
@@ -712,6 +788,8 @@ export default {
   fetch: app.fetch,
   // Optional daily job (see wrangler.jsonc "triggers"): drafts invoices for subscriptions that are due.
   async scheduled(_event, env) {
+    await run(env.DB, "DELETE FROM sessions WHERE expires_at < ?", new Date().toISOString());
+    await run(env.DB, "DELETE FROM login_attempts WHERE at < datetime('now', '-1 day')");
     const s = await getSettings(env.DB);
     if (!s.automation.auto_draft_subscriptions) return;
     const due = await all(env.DB, "SELECT * FROM subscriptions WHERE status = 'active' AND next_due_date <= ?", today());

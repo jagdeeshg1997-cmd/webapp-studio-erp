@@ -98,3 +98,12 @@ public/        Logo, icon, favicon
 3. Services & Prices (sidebar): adjust your price list.
 4. Settings → Demo data: **Clear all demo data**.
 5. Add your running projects, clients and subscriptions.
+
+## Security notes
+
+- Passwords are hashed (PBKDF2). Sessions are stored as hashes, last 30 days, and are signed out when the password, role or active status changes.
+- Login locks for 15 minutes after 5 wrong passwords for an email (or 20 from one network).
+- The setup screen works only once, while there are no users.
+- Every API write must come from the app's own site (cross-site requests are refused), and all pages send strict security headers (`public/_headers`).
+- Public share links show only what is printed on the document: no internal notes or other links.
+- Clearing demo data keeps any demo record that real work depends on (it becomes a normal record).

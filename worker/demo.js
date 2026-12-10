@@ -16,10 +16,30 @@ export async function demoCounts(db) {
 }
 
 export async function clearDemo(db) {
+  // A demo record that real work now depends on (a real payment on a demo invoice, a real task in a demo project,
+  // a real invoice for a demo client...) is kept and becomes a normal record, so clearing never deletes real data.
+  await db.batch([
+    db.prepare(`UPDATE documents SET is_demo = 0 WHERE is_demo = 1 AND (
+      id IN (SELECT document_id FROM payments WHERE is_demo = 0 AND document_id IS NOT NULL)
+      OR id IN (SELECT source_id FROM documents WHERE is_demo = 0 AND source_id IS NOT NULL))`),
+    db.prepare(`UPDATE projects SET is_demo = 0 WHERE is_demo = 1 AND (
+      id IN (SELECT project_id FROM tasks WHERE is_demo = 0 AND project_id IS NOT NULL)
+      OR id IN (SELECT project_id FROM documents WHERE is_demo = 0 AND project_id IS NOT NULL)
+      OR id IN (SELECT project_id FROM expenses WHERE is_demo = 0 AND project_id IS NOT NULL))`),
+    db.prepare(`UPDATE leads SET is_demo = 0 WHERE is_demo = 1 AND id IN (SELECT lead_id FROM lead_activities WHERE is_demo = 0)`),
+    db.prepare(`UPDATE subscriptions SET is_demo = 0 WHERE is_demo = 1 AND id IN (
+      SELECT si.subscription_id FROM subscription_invoices si JOIN documents d ON d.id = si.document_id WHERE d.is_demo = 0)`),
+    db.prepare(`UPDATE clients SET is_demo = 0 WHERE is_demo = 1 AND (
+      id IN (SELECT client_id FROM documents WHERE is_demo = 0 AND client_id IS NOT NULL)
+      OR id IN (SELECT client_id FROM payments WHERE is_demo = 0 AND client_id IS NOT NULL)
+      OR id IN (SELECT client_id FROM projects WHERE is_demo = 0 AND client_id IS NOT NULL)
+      OR id IN (SELECT client_id FROM subscriptions WHERE is_demo = 0)
+      OR id IN (SELECT client_id FROM leads WHERE is_demo = 0 AND client_id IS NOT NULL)
+      OR id IN (SELECT client_id FROM users WHERE client_id IS NOT NULL))`),
+  ]);
   await db.batch([
     db.prepare('DELETE FROM subscription_invoices WHERE document_id IN (SELECT id FROM documents WHERE is_demo = 1) OR subscription_id IN (SELECT id FROM subscriptions WHERE is_demo = 1)'),
     db.prepare('UPDATE documents SET source_id = NULL WHERE source_id IN (SELECT id FROM documents WHERE is_demo = 1)'),
-    db.prepare('UPDATE users SET client_id = NULL WHERE client_id IN (SELECT id FROM clients WHERE is_demo = 1)'),
     ...DEMO_TABLES.slice(1).map((t) => db.prepare(`DELETE FROM ${t} WHERE is_demo = 1`)),
   ]);
 }

@@ -4,7 +4,8 @@ export const all = async (db, sql, ...args) => (await db.prepare(sql).bind(...ar
 export const first = (db, sql, ...args) => db.prepare(sql).bind(...args).first();
 export const run = (db, sql, ...args) => db.prepare(sql).bind(...args).run();
 
-export const today = () => new Date().toISOString().slice(0, 10);
+// The studio works in India, so "today" is the date in IST (UTC+5:30), not UTC.
+export const today = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
 export function addDays(dateStr, n) {
   const d = new Date(dateStr + 'T00:00:00Z');
   d.setUTCDate(d.getUTCDate() + n);

@@ -1,6 +1,12 @@
 // PDF delivery by email (Resend), with the PDF attached. WhatsApp and other apps use the device share menu in the browser.
 import { all, first, run, getSettings } from './db.js';
 
+// Keep attachment names plain: letters, numbers, dash, dot, underscore. Always ends in .pdf.
+const safeName = (name, fallback) => {
+  const base = String(name || fallback).replace(/\.pdf$/i, '').replace(/[^A-Za-z0-9._-]+/g, '-').slice(0, 80) || 'document';
+  return `${base}.pdf`;
+};
+
 const now = () => new Date().toISOString().replace('T', ' ').slice(0, 19);
 
 async function sendEmail(env, s, job) {
@@ -39,8 +45,9 @@ export function registerSending(app, { staffOnly, fail }) {
     if (!ref) fail(404, 'Not found.');
     const to = String(b.to || '').trim();
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) fail(400, 'Enter a valid email address.');
-    const job = { channel: b.channel, ref_type: b.ref_type, ref_id: ref.id, number: ref.number, to_addr: to, subject: b.subject || null,
-      message: b.message || '', filename: b.filename || `${ref.number}.pdf`, pdf: b.pdf, user_id: c.get('user').id, is_demo: ref.is_demo };
+    if (typeof b.pdf !== 'string' || !/^[A-Za-z0-9+/=]+$/.test(b.pdf.slice(0, 2000))) fail(400, 'The PDF was not attached. Please try again.');
+    const job = { channel: b.channel, ref_type: b.ref_type, ref_id: ref.id, number: ref.number, to_addr: to, subject: String(b.subject || ref.number).replace(/[\r\n]+/g, ' ').slice(0, 200),
+      message: String(b.message || '').slice(0, 5000), filename: safeName(b.filename, ref.number), pdf: b.pdf, user_id: c.get('user').id, is_demo: ref.is_demo };
     const keys = Object.keys(job);
     const r = await run(db, `INSERT INTO outbox (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`, ...keys.map((k) => job[k]));
     const id = r.meta.last_row_id;

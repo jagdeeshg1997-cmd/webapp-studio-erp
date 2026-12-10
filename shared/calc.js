@@ -3,18 +3,18 @@ export const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
 export function computeTotals(doc) {
   const items = (doc.items || []).map((it) => {
-    const qty = Number(it.qty) || 0;
-    const rate = Number(it.rate) || 0;
+    const qty = Math.max(0, Number(it.qty) || 0);
+    const rate = Math.max(0, Number(it.rate) || 0);
     return { ...it, qty, rate, amount: r2(qty * rate) };
   });
   const subtotal = r2(items.reduce((s, it) => s + it.amount, 0));
-  const discount = Math.min(r2(doc.discount), subtotal);
+  const discount = Math.min(Math.max(0, r2(doc.discount)), subtotal);
   const factor = subtotal > 0 ? (subtotal - discount) / subtotal : 0;
   const taxable = r2(subtotal - discount);
   const taxes = {}; // rate -> tax amount
   if (doc.apply_gst) {
     for (const it of items) {
-      const rate = Number(it.gst_rate ?? 18) || 0;
+      const rate = Math.min(28, Math.max(0, Number(it.gst_rate ?? 18) || 0));
       if (!rate) continue;
       taxes[rate] = (taxes[rate] || 0) + it.amount * factor * rate / 100;
     }
@@ -41,9 +41,10 @@ export function computeTotals(doc) {
 
 // Financial year start (April) e.g. 2026-12-10 -> 2026, 2027-02-01 -> 2026
 export function fyStartYear(dateStr) {
-  const d = new Date(dateStr || Date.now());
-  const y = d.getFullYear();
-  return d.getMonth() >= 3 ? y : y - 1;
+  const m = /^(\d{4})-(\d{2})/.exec(String(dateStr || ''));
+  if (!m) { const d = new Date(); return d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1; }
+  const y = Number(m[1]);
+  return Number(m[2]) >= 4 ? y : y - 1;
 }
 
 export const DOC_LABELS = {
