@@ -94,7 +94,10 @@ export default function Dashboard() {
         <div className="card stat hero">
           <div className="label"><span className="ico"><Wallet /></span>To collect</div>
           <div className="value">{money(d.receivable)}</div>
-          <div className="foot">{d.overdue_count ? `${money(d.overdue)} overdue on ${d.overdue_count} invoice${d.overdue_count > 1 ? 's' : ''}` : 'Nothing overdue'}</div>
+          <div className="foot">
+            {d.overdue_count ? `${money(d.overdue)} overdue on ${d.overdue_count} invoice${d.overdue_count > 1 ? 's' : ''}` : 'Nothing overdue'}
+            {d.order_balance > 0 && ` · incl. ${money(d.order_balance)} on sale orders`}
+          </div>
         </div>
         <div className="card stat">
           <div className="label"><span className="ico"><TrendingUp /></span>Collected this month</div>

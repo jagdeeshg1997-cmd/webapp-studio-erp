@@ -267,7 +267,8 @@ const RESOURCES = {
     required: ['name'],
     list: `SELECT c.*, cat.name category_name, cat.color category_color,
              (SELECT COUNT(*) FROM projects p WHERE p.client_id = c.id AND p.status IN ${ACTIVE_PROJECT}) active_projects,
-             (SELECT COALESCE(SUM(d.total),0) FROM documents d WHERE d.client_id = c.id AND d.type='invoice' AND d.status NOT IN ('draft','cancelled')) billed,
+             (SELECT COALESCE(SUM(d.total),0) FROM documents d WHERE d.client_id = c.id AND d.status NOT IN ('draft','cancelled')
+                AND (d.type = 'invoice' OR (d.type = 'sale_order' AND d.status = 'confirmed'))) billed,
              (SELECT COALESCE(SUM(p.amount),0) FROM payments p WHERE p.client_id = c.id AND p.direction='in') received
            FROM clients c LEFT JOIN categories cat ON cat.id = c.category_id`,
     order: 'c.name',
@@ -692,8 +693,10 @@ app.get('/api/dashboard', staffOnly, async (c) => {
   const t = today();
   const monthStart = t.slice(0, 8) + '01';
   const sixAgo = addMonths(monthStart, -5);
-  const [invoices, inMonth, outMonth, expMonth, subs, leads, tasks, payIn, payOut, exps, renewals, followUps, projects, recentDocs] = await Promise.all([
+  const [invoices, orders, inMonth, outMonth, expMonth, subs, leads, tasks, payIn, payOut, exps, renewals, followUps, projects, recentDocs] = await Promise.all([
     all(db, `${DOC_SELECT} WHERE d.type = 'invoice' AND d.status NOT IN ('draft','cancelled')`),
+    // Confirmed sale orders not yet invoiced: their balance is still to be collected (an advance may already be in).
+    all(db, `${DOC_SELECT} WHERE d.type = 'sale_order' AND d.status = 'confirmed'`),
     first(db, "SELECT COALESCE(SUM(amount),0) v FROM payments WHERE direction='in' AND date >= ?", monthStart),
     first(db, "SELECT COALESCE(SUM(amount),0) v FROM payments WHERE direction='out' AND date >= ?", monthStart),
     first(db, 'SELECT COALESCE(SUM(amount),0) v FROM expenses WHERE date >= ?', monthStart),
@@ -719,7 +722,8 @@ app.get('/api/dashboard', staffOnly, async (c) => {
   }
   const openLeads = leads.filter((l) => !['won', 'lost'].includes(l.status));
   return c.json({
-    receivable: r2(inv.reduce((s, d) => s + Math.max(0, d.balance), 0)),
+    receivable: r2(inv.reduce((s, d) => s + Math.max(0, d.balance), 0) + orders.reduce((s, d) => s + Math.max(0, d.total - d.paid), 0)),
+    order_balance: r2(orders.reduce((s, d) => s + Math.max(0, d.total - d.paid), 0)),
     overdue: r2(inv.filter((d) => d.state === 'overdue').reduce((s, d) => s + d.balance, 0)),
     overdue_count: inv.filter((d) => d.state === 'overdue').length,
     collected_month: r2(inMonth.v),
