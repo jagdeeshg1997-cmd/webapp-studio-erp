@@ -112,7 +112,7 @@ export default function Dashboard() {
         <div className="card stat">
           <div className="label"><span className="ico" style={{ background: '#E9F7EE', color: '#16A34A' }}><Users /></span>Open pipeline</div>
           <div className="value">{money(d.pipeline_value)}</div>
-          <div className="foot">{d.leads_open} open enquiries · {d.tasks_open} open tasks{d.tasks_overdue ? `, ${d.tasks_overdue} late` : ''}</div>
+          <div className="foot">{d.leads_open} open enquiries{d.won_month > 0 ? ` · won ${money(d.won_month)} this month` : ''} · {d.tasks_open} open tasks{d.tasks_overdue ? `, ${d.tasks_overdue} late` : ''}</div>
         </div>
       </div>
 

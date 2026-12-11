@@ -533,12 +533,42 @@ async function insertDoc(db, type, b, userId, extra = {}) {
   return insertNumbered(db, 'documents', row, type);
 }
 
+// Keeps the leads pipeline in step with documents: a quotation moves the client's open lead to Proposal,
+// a sale order or invoice marks it Won. A client with no lead gets one, so every deal shows in the funnel.
+const STAGE_ORDER = ['new', 'contacted', 'qualified', 'proposal', 'won'];
+async function syncLead(db, docId, userId) {
+  const d = await first(db, 'SELECT d.id, d.type, d.number, d.total, d.client_id, d.is_demo, c.name client_name, c.contact_person, c.phone, c.email, c.city FROM documents d JOIN clients c ON c.id = d.client_id WHERE d.id = ?', docId);
+  if (!d) return;
+  const won = d.type !== 'quotation';
+  const open = await first(db, "SELECT * FROM leads WHERE client_id = ? AND status NOT IN ('won','lost') ORDER BY updated_at DESC, id DESC LIMIT 1", d.client_id);
+  const now = new Date().toISOString().replace('T', ' ').slice(0, 19);
+  let leadId;
+  if (open) {
+    leadId = open.id;
+    const status = won ? 'won' : (STAGE_ORDER.indexOf(open.status) < 3 ? 'proposal' : open.status);
+    const value = won || !open.value ? d.total : open.value;
+    if (status === open.status && value === open.value) return;
+    await run(db, 'UPDATE leads SET status = ?, value = ?, updated_at = ? WHERE id = ?', status, value, now, open.id);
+  } else {
+    const any = await first(db, 'SELECT id FROM leads WHERE client_id = ? LIMIT 1', d.client_id);
+    if (any && won) return; // already won (or lost) earlier: nothing to move
+    if (any && !won) return;
+    const r = await run(db, `INSERT INTO leads (name, company, phone, email, city, status, value, client_id, owner_id, notes, is_demo)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, d.contact_person || d.client_name, d.contact_person ? d.client_name : null,
+      d.phone, d.email, d.city, won ? 'won' : 'proposal', d.total, d.client_id, userId, `Added from ${d.number}.`, d.is_demo);
+    leadId = r.meta.last_row_id;
+  }
+  await run(db, "INSERT INTO lead_activities (lead_id, kind, body, user_id, is_demo) VALUES (?, 'status', ?, ?, ?)",
+    leadId, won ? `Won: ${d.number} (₹${Math.round(d.total).toLocaleString('en-IN')})` : `Proposal sent: ${d.number}`, userId, d.is_demo);
+}
+
 app.post('/api/documents', staffOnly, async (c) => {
   const b = await c.req.json();
   if (!DOC_STATUSES[b.type]) fail(400, 'Unknown document type.');
   if (!b.client_id) fail(400, 'Choose a client.');
   if (!b.items?.length) fail(400, 'Add at least one item.');
   const id = await insertDoc(c.env.DB, b.type, b, c.get('user').id);
+  await syncLead(c.env.DB, id, c.get('user').id);
   return c.json(await fullDoc(c.env.DB, 'd.id = ?', id));
 });
 
@@ -588,6 +618,7 @@ app.post('/api/documents/:id/convert', staffOnly, async (c) => {
   if (to === 'invoice' && src.type === 'sale_order') {
     await run(db, "UPDATE payments SET document_id = ? WHERE document_id = ? AND direction = 'in'", id, src.id);
   }
+  await syncLead(db, id, c.get('user').id);
   const newStatus = src.type === 'quotation' ? 'accepted' : src.type === 'sale_order' && to === 'invoice' ? 'invoiced' : src.status;
   await run(db, 'UPDATE documents SET status = ? WHERE id = ?', newStatus, src.id);
   return c.json({ id });
@@ -701,7 +732,7 @@ app.get('/api/dashboard', staffOnly, async (c) => {
     first(db, "SELECT COALESCE(SUM(amount),0) v FROM payments WHERE direction='out' AND date >= ?", monthStart),
     first(db, 'SELECT COALESCE(SUM(amount),0) v FROM expenses WHERE date >= ?', monthStart),
     first(db, "SELECT COALESCE(SUM(amount),0) mrr, COUNT(*) n FROM subscriptions WHERE status='active'"),
-    all(db, 'SELECT status, COUNT(*) n, COALESCE(SUM(value),0) v FROM leads GROUP BY status'),
+    all(db, 'SELECT status, COUNT(*) n, COALESCE(SUM(value),0) v, COALESCE(SUM(CASE WHEN updated_at >= ? THEN value END),0) v_month FROM leads GROUP BY status', monthStart),
     first(db, `SELECT SUM(status != 'done') open, SUM(status != 'done' AND due_date < ?) overdue, SUM(status = 'done' AND completed_at >= ?) done_month FROM tasks`, t, monthStart),
     all(db, "SELECT substr(date,1,7) m, SUM(amount) v FROM payments WHERE direction='in' AND date >= ? GROUP BY m", sixAgo),
     all(db, "SELECT substr(date,1,7) m, SUM(amount) v FROM payments WHERE direction='out' AND date >= ? GROUP BY m", sixAgo),
@@ -731,6 +762,7 @@ app.get('/api/dashboard', staffOnly, async (c) => {
     mrr: r2(subs.mrr), subs_active: subs.n,
     leads_open: openLeads.reduce((s, l) => s + l.n, 0),
     pipeline_value: r2(openLeads.reduce((s, l) => s + l.v, 0)),
+    won_month: r2(leads.find((l) => l.status === 'won')?.v_month || 0),
     lead_funnel: leads,
     tasks_open: tasks.open || 0, tasks_overdue: tasks.overdue || 0, tasks_done_month: tasks.done_month || 0,
     months, renewals, followUps, projects, recentDocs: recentDocs.map(decorate),
