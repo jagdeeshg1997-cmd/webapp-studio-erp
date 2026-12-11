@@ -179,9 +179,9 @@ export default function DocumentSheet({ doc, client, settings }) {
               <div style={{ fontSize: 26, fontWeight: 600 }}>₹{num(t.total)}</div>
             </div>
           </div>}
-          {isInvoice && paid > 0 && (
+          {(isInvoice || doc.type === 'sale_order') && paid > 0 && (
             <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '2px 12px', fontSize: 13 }}>
-              <span style={{ color: '#C9D6E6' }}>Received</span><span style={{ textAlign: 'right' }}>₹{num(paid)}</span>
+              <span style={{ color: '#C9D6E6' }}>{isInvoice ? 'Received' : 'Advance received'}</span><span style={{ textAlign: 'right' }}>₹{num(paid)}</span>
               <span style={{ fontWeight: 600 }}>Balance due</span><span style={{ textAlign: 'right', fontWeight: 600 }}>₹{num(Math.max(0, t.total - paid))}</span>
             </div>
           )}

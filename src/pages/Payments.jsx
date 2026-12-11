@@ -18,13 +18,15 @@ export const MODES = [{ value: 'upi', label: 'UPI' }, { value: 'bank', label: 'B
 export function PaymentForm({ direction, initial = {}, onClose, onSaved }) {
   const { lookups, cats, refresh } = useApp();
   const { toast, confirm } = useUi();
-  const { data: invoices } = useFetch(direction === 'in' ? '/documents?type=invoice' : null);
+  // Payments can be taken against an invoice, or as an advance against a confirmed sale order.
+  const { data: allDocs } = useFetch(direction === 'in' ? '/documents' : null);
+  const invoices = (allDocs || []).filter((d) => d.type === 'invoice' || (d.type === 'sale_order' && d.status === 'confirmed'));
   const [f, setF] = useState({ date: todayISO(), mode: 'upi', amount: '', extra: {}, ...initial });
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const set = (k, v) => setF((s) => ({ ...s, [k]: v }));
   const openInvoices = (invoices || []).filter((d) => (!f.client_id || d.client_id === Number(f.client_id))
-    && (['unpaid', 'partial', 'overdue'].includes(d.state) || d.id === Number(f.document_id)));
+    && (['unpaid', 'partial', 'overdue'].includes(d.state) || (d.type === 'sale_order' && d.balance > 0) || d.id === Number(f.document_id)));
   const pickInvoice = (id) => {
     const inv = (invoices || []).find((d) => d.id === Number(id));
     setF((s) => ({ ...s, document_id: id, client_id: inv?.client_id || s.client_id, amount: inv && !s.id ? Math.max(0, inv.balance) : s.amount }));
@@ -65,7 +67,7 @@ export function PaymentForm({ direction, initial = {}, onClose, onSaved }) {
                 {lookups.clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
             </Field>
-            <Field label="Against invoice" className="full" hint="Leave empty for an advance or on-account payment.">
+            <Field label="Against invoice / sale order" className="full" hint="Leave empty for an on-account payment.">
               <select className="select" value={f.document_id || ''} onChange={(e) => pickInvoice(e.target.value)}>
                 <option value="">No invoice (advance)</option>
                 {openInvoices.map((d) => <option key={d.id} value={d.id}>{d.number} · {d.client_name} · balance {money(d.balance)}</option>)}

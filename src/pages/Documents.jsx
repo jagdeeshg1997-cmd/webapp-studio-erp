@@ -136,6 +136,7 @@ export function DocumentView({ id }) {
           <Button icon={Download} onClick={download} loading={busy}>PDF</Button>
           <Button icon={Printer} onClick={() => window.print()} className="hide-sm">Print</Button>
           {doc.type === 'invoice' && !['paid', 'cancelled', 'draft'].includes(doc.state) && <Button icon={IndianRupee} onClick={() => setPaying(true)}>Record payment</Button>}
+          {doc.type === 'sale_order' && doc.status === 'confirmed' && doc.balance > 0 && <Button icon={IndianRupee} onClick={() => setPaying(true)}>Record advance</Button>}
           <Button variant="primary" icon={Send} onClick={() => setShare(true)}>Send</Button>
           <Menu trigger={(t) => <Button icon={MoreHorizontal} onClick={t} aria-label="More" />}>
             {doc.type === 'quotation' && <button onClick={() => convert('sale_order')}><ArrowRightLeft />Convert to sale order</button>}
@@ -166,7 +167,7 @@ export function DocumentView({ id }) {
               {doc.discount > 0 && <><span className="muted">Discount</span><span className="right mono">− {money(doc.discount)}</span></>}
               {doc.tax_total > 0 && <><span className="muted">GST</span><span className="right mono">{money(doc.tax_total)}</span></>}
               <span className="grand">Total</span><span className="grand right mono">{money(doc.total)}</span>
-              {doc.type === 'invoice' && <>
+              {(doc.type === 'invoice' || (doc.type === 'sale_order' && doc.paid > 0)) && <>
                 <span className="muted">Received</span><span className="right mono">{money(doc.paid)}</span>
                 <span className="strong">Balance</span><span className="right mono strong">{money(Math.max(0, doc.balance))}</span>
               </>}
@@ -174,7 +175,7 @@ export function DocumentView({ id }) {
             {doc.sent_at && <div className="small muted mt16">Sent {shortDate(doc.sent_at)}</div>}
             {doc.state === 'expired' && <div className="alert warn mt16">This quotation passed its valid-until date.</div>}
           </Card>
-          {doc.type === 'invoice' && (
+          {(doc.type === 'invoice' || (doc.type === 'sale_order' && doc.payments.length > 0)) && (
             <Card title="Payments" pad={false} actions={!['paid', 'cancelled'].includes(doc.state) && <Button size="sm" icon={Plus} onClick={() => setPaying(true)}>Add</Button>}>
               <div className="mt8">
                 {doc.payments.length === 0 && <div className="small muted" style={{ padding: '4px 20px 16px' }}>No payments recorded yet.</div>}

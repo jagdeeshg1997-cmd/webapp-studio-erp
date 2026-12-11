@@ -583,6 +583,10 @@ app.post('/api/documents/:id/convert', staffOnly, async (c) => {
     ...src, items: JSON.parse(src.items), extra: { ...JSON.parse(src.extra || '{}'), show_savings: false, hide_total: false }, date, due_date: due, status: 'draft',
     terms: s.terms[to], source_id: src.id, apply_gst: s.gst.registered ? 1 : src.apply_gst,
   }, c.get('user').id, { is_demo: src.is_demo });
+  // Advances taken against a sale order move to its invoice, so the invoice shows them as received.
+  if (to === 'invoice' && src.type === 'sale_order') {
+    await run(db, "UPDATE payments SET document_id = ? WHERE document_id = ? AND direction = 'in'", id, src.id);
+  }
   const newStatus = src.type === 'quotation' ? 'accepted' : src.type === 'sale_order' && to === 'invoice' ? 'invoiced' : src.status;
   await run(db, 'UPDATE documents SET status = ? WHERE id = ?', newStatus, src.id);
   return c.json({ id });
