@@ -122,3 +122,7 @@ public/        Logo, icon, favicon
 - Every API write must come from the app's own site (cross-site requests are refused), and all pages send strict security headers (`public/_headers`).
 - Public share links show only what is printed on the document: no internal notes or other links.
 - Clearing demo data keeps any demo record that real work depends on (it becomes a normal record).
+
+## Single-file HTML version
+
+`npm run build:html` makes `dist-html/webapp-studio-erp.html`: the whole ERP in one file that opens in Chrome or Edge with a double-click, no server or internet needed. It runs the same server code inside the browser and saves its data in that browser only (not in the live database). Use it for demos or offline use. Clearing the browser's site data erases it, so download a backup from Settings → Backup first. Email sending and the Google Drive backup need the live site.

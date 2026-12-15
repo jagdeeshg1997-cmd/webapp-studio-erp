@@ -51,8 +51,12 @@ app.use('/api/*', async (c, next) => {
 });
 
 // ---------------------------------------------------------------- auth
+// The session travels in a cookie. The single-file HTML version runs this same code inside the browser,
+// where cookies can't be set on a made-up response, so there (env.STANDALONE) it travels in an x-session header.
+const sessionToken = (c) => getCookie(c, COOKIE) || (c.env.STANDALONE ? c.req.header('x-session') : undefined);
+
 async function loadUser(c) {
-  const token = getCookie(c, COOKIE);
+  const token = sessionToken(c);
   if (!token || !/^[0-9a-f]{64}$/.test(token)) return null;
   const u = await first(c.env.DB,
     `SELECT u.id, u.name, u.email, u.phone, u.role, u.client_id, u.active, s.expires_at
@@ -76,6 +80,7 @@ async function startSession(c, userId) {
   const expires = new Date(Date.now() + SESSION_DAYS * 864e5).toISOString();
   await run(c.env.DB, 'INSERT INTO sessions (id, user_id, expires_at) VALUES (?, ?, ?)', await sha256(token), userId, expires);
   await run(c.env.DB, "UPDATE users SET last_login_at = datetime('now') WHERE id = ?", userId);
+  if (c.env.STANDALONE) c.header('x-session', token);
   setCookie(c, COOKIE, token, {
     httpOnly: true, sameSite: 'Lax', path: '/', maxAge: SESSION_DAYS * 86400,
     secure: new URL(c.req.url).protocol === 'https:',
@@ -126,7 +131,7 @@ app.post('/api/auth/setup', async (c) => {
     name.trim(), email.trim().toLowerCase(), phone || null, await hashPassword(password));
   if (!r.meta.changes) fail(403, 'Setup is already complete.');
   await seedBasics(c.env.DB);
-  await seedRealData(c.env.DB, r.meta.last_row_id);
+  if (!c.env.STANDALONE) await seedRealData(c.env.DB, r.meta.last_row_id); // client records stay out of the HTML version
   if (demo) await loadDemo(c.env.DB);
   await startSession(c, r.meta.last_row_id);
   return c.json({ ok: true });
@@ -164,7 +169,7 @@ app.post('/api/auth/login', async (c) => {
 });
 
 app.post('/api/auth/logout', async (c) => {
-  const token = getCookie(c, COOKIE);
+  const token = sessionToken(c);
   if (token) await run(c.env.DB, 'DELETE FROM sessions WHERE id = ?', await sha256(token));
   deleteCookie(c, COOKIE, { path: '/' });
   return c.json({ ok: true });
@@ -177,7 +182,7 @@ app.post('/api/auth/password', requireRole(), async (c) => {
   checkUserInput({ password: next });
   await run(c.env.DB, 'UPDATE users SET password_hash = ? WHERE id = ?', await hashPassword(next), u.id);
   // Sign out every other device that was using the old password.
-  await run(c.env.DB, 'DELETE FROM sessions WHERE user_id = ? AND id != ?', u.id, await sha256(getCookie(c, COOKIE)));
+  await run(c.env.DB, 'DELETE FROM sessions WHERE user_id = ? AND id != ?', u.id, await sha256(sessionToken(c)));
   return c.json({ ok: true });
 });
 

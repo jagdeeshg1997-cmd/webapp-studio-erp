@@ -9,7 +9,8 @@
     "db:migrate:local": "wrangler d1 migrations apply webapp-studio-erp --local",
     "db:migrate:remote": "wrangler d1 migrations apply webapp-studio-erp --remote",
     "preview": "npm run build && wrangler dev",
-    "deploy": "npm run build && wrangler deploy && wrangler d1 migrations apply webapp-studio-erp --remote"
+    "deploy": "npm run build && wrangler deploy && wrangler d1 migrations apply webapp-studio-erp --remote",
+    "build:html": "vite build --config vite.html.config.js"
   },
   "dependencies": {
     "hono": "^4.13.24",
@@ -21,7 +22,9 @@
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^6.3.1",
+    "sql.js": "^1.17.0",
     "vite": "^8.4.2",
+    "vite-plugin-singlefile": "^2.3.4",
     "wrangler": "^4.172.1"
   }
 }
