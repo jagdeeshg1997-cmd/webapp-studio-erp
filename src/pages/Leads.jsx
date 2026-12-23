@@ -13,7 +13,7 @@ import { STAGES, STAGE_IDS, isOpen, boardStage, PRIORITIES, LEAD_TYPES, outcomeN
 export const LEAD_STATUSES = STAGE_IDS.filter((s) => s !== 'prospect');
 
 export const leadSchema = [
-  { name: 'lead_type', label: 'Type', type: 'select', required: true, full: true, options: LEAD_TYPES.map((t) => ({ value: t.id, label: `${t.name}: ${t.hint.toLowerCase()}` })) },
+  { name: 'lead_type', label: 'Type', type: 'select', required: true, full: true, options: LEAD_TYPES.map((t) => ({ value: t.id, label: t.name })) },
   { name: 'name', label: 'Contact name', required: true },
   { name: 'company', label: 'Company / business' },
   { name: 'phone', label: 'Phone', type: 'tel' },
@@ -21,7 +21,7 @@ export const leadSchema = [
   { name: 'city', label: 'City' },
   { name: 'source_id', label: 'Source', type: 'category', module: 'lead_source', empty: 'Unknown' },
   { name: 'service_interest', label: 'Interested in', full: true, placeholder: 'e.g. Website + GMB setup' },
-  { name: 'status', label: 'Stage', type: 'select', required: true, options: STAGES.filter((s) => s.id !== 'prospect').map((s) => ({ value: s.id, label: s.id === 'new' ? 'New (not contacted yet)' : s.name })) },
+  { name: 'status', label: 'Stage', type: 'select', required: true, options: STAGES.filter((s) => s.id !== 'prospect').map((s) => ({ value: s.id, label: s.id === 'new' ? 'New' : s.name })) },
   { name: 'priority', label: 'Temperature', type: 'select', options: PRIORITIES.map((p) => ({ value: p.id, label: p.name })) },
   { name: 'value', label: 'Expected value (₹)', type: 'number' },
   { name: 'follow_up_date', label: 'Next follow-up', type: 'date' },
@@ -106,9 +106,9 @@ export default function Leads({ query }) {
           {team.filter((u) => u.id !== user.id).map((u) => <option key={u.id} value={String(u.id)}>{u.name}</option>)}
         </select>
         <select className="select" value={type} onChange={(e) => setType(e.target.value)} aria-label="Type">
-          <option value="">Enquiries and new leads</option>
-          <option value="enquiry">Enquiries only</option>
-          <option value="prospect">New leads (to pitch) only</option>
+          <option value="">New leads and enquiries</option>
+          <option value="prospect">New leads</option>
+          <option value="enquiry">Enquiries</option>
         </select>
         <select className="select" value={prio} onChange={(e) => setPrio(e.target.value)} aria-label="Temperature">
           <option value="">All temperatures</option>
@@ -178,7 +178,7 @@ export default function Leads({ query }) {
       {view === 'report' && <Report leads={rows} />}
 
       {editing && (
-        <FormDrawer title={editing.id ? 'Edit lead' : editing.lead_type === 'prospect' ? 'New lead to pitch' : 'New enquiry'} resource="leads" module="leads" schema={leadSchema}
+        <FormDrawer title={editing.id ? 'Edit lead' : editing.lead_type === 'prospect' ? 'New lead' : 'Enquiry'} resource="leads" module="leads" schema={leadSchema}
           initial={{ status: 'new', priority: 'warm', lead_type: 'enquiry', follow_up_date: todayISO(), owner_id: editing.id ? undefined : user.id, ...editing }}
           onClose={() => setEditing(null)} onSaved={() => reload()} />
       )}
@@ -270,8 +270,8 @@ function Report({ leads }) {
           ))}
         </div>
         {st?.by_type?.length > 0 && (
-          <div className="mt16"><div className="small strong mb8">Enquiries vs new leads we pitch</div>
-            {st.by_type.map((r) => <div key={r.lead_type} className="row small" style={{ padding: '3px 0' }}><span className="grow">{r.lead_type === 'prospect' ? 'New leads (we pitch)' : 'Enquiries (they contacted us)'}</span><span className="muted">{r.n} leads · {r.won} won</span><span className="strong" style={{ width: 48, textAlign: 'right' }}>{r.won + r.lost ? `${Math.round((r.won / (r.won + r.lost)) * 100)}%` : '—'}</span></div>)}
+          <div className="mt16"><div className="small strong mb8">New leads vs enquiries</div>
+            {st.by_type.map((r) => <div key={r.lead_type} className="row small" style={{ padding: '3px 0' }}><span className="grow">{r.lead_type === 'prospect' ? 'New leads' : 'Enquiries'}</span><span className="muted">{r.n} leads · {r.won} won</span><span className="strong" style={{ width: 48, textAlign: 'right' }}>{r.won + r.lost ? `${Math.round((r.won / (r.won + r.lost)) * 100)}%` : '—'}</span></div>)}
           </div>
         )}
         {st?.lost_reasons?.length > 0 && (

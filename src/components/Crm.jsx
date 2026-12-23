@@ -238,7 +238,7 @@ export function LeadDetail({ lead, onClose, onEdit, onChanged }) {
               );
             })}
           </div>
-          <div className="tiny muted mt8">{stageOf(cur).hint}</div>
+          {stageOf(cur).hint && <div className="tiny muted mt8">{stageOf(cur).hint}</div>}
         </div>
 
         <div className="form-grid">
@@ -259,7 +259,7 @@ export function LeadDetail({ lead, onClose, onEdit, onChanged }) {
           {[['Interested in', lead.service_interest], ['Expected value', money(lead.value)],
             ['Next follow-up', f ? `${shortDate(lead.follow_up_date)} (${f.text})` : '—'], ['Calls made', lead.call_attempts ? `${lead.call_attempts} · last: ${outcomeName(lead.last_call_outcome)}` : 'None yet'],
             ['Phone', lead.phone], ['Email', lead.email], ['City', lead.city],
-            ['Type', lead.lead_type === 'prospect' ? 'New lead (we pitch)' : 'Enquiry (they contacted us)'],
+            ['Type', lead.lead_type === 'prospect' ? 'New lead' : 'Enquiry'],
             ['Came from', [CHANNELS[lead.channel], lead.source_name].filter(Boolean).join(' · ')],
             ...(lead.status === 'lost' ? [['Lost because', lead.lost_reason]] : []),
             ['Added', shortDate(lead.created_at)]].map(([k, v]) => (

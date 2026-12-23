@@ -137,8 +137,8 @@ export default function LeadImport({ onClose, onDone }) {
                 <div className="form-grid">
                   <Field label="These are">
                     <select className="select" value={leadType} onChange={(e) => setLeadType(e.target.value)}>
-                      <option value="prospect">New leads to pitch (we contact them)</option>
-                      <option value="enquiry">Enquiries (they contacted us)</option>
+                      <option value="prospect">New leads</option>
+                      <option value="enquiry">Enquiries</option>
                     </select>
                   </Field>
                   <Field label="Source name" hint="Used when a row has no Source column"><input className="input" value={source} onChange={(e) => setSource(e.target.value)} /></Field>

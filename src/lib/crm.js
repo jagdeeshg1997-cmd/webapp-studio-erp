@@ -1,7 +1,7 @@
 // Lead pipeline definitions shared by the Leads board, the tele-calling desk and the dashboard.
 export const STAGES = [
-  { id: 'prospect', name: 'New lead (to pitch)', hint: 'Businesses we found and plan to pitch. Call to introduce Webapp Studio.', color: '#64748B' },
-  { id: 'new', name: 'New enquiry', hint: 'Just came in. Call within a working day.', color: '#2F80ED' },
+  { id: 'prospect', name: 'New lead', hint: '', color: '#64748B' },
+  { id: 'new', name: 'Enquiry', hint: '', color: '#2F80ED' },
   { id: 'contacted', name: 'Contacted', hint: 'First call done, need understood.', color: '#6366F1' },
   { id: 'discovery', name: 'Discovery call', hint: 'Detailed requirement call booked or done.', color: '#7C3AED' },
   { id: 'qualified', name: 'Qualified', hint: 'Real need, budget and decision maker confirmed.', color: '#0891B2' },
@@ -16,11 +16,11 @@ export const STAGE_IDS = STAGES.map((s) => s.id);
 export const OPEN_STAGES = STAGE_IDS.filter((s) => s !== 'won' && s !== 'lost');
 export const stageOf = (id) => STAGES.find((s) => s.id === id) || STAGES[0];
 export const isOpen = (l) => l.status !== 'won' && l.status !== 'lost';
-// Where a lead sits on the board: a not-yet-contacted prospect is in "New lead (to pitch)", otherwise its stage.
+// Where a lead sits on the board: a not-yet-contacted prospect is in "New lead", otherwise its stage.
 export const boardStage = (l) => (l.status === 'new' && l.lead_type === 'prospect' ? 'prospect' : l.status);
 export const LEAD_TYPES = [
-  { id: 'enquiry', name: 'Enquiry', hint: 'They contacted us' },
-  { id: 'prospect', name: 'New lead (to pitch)', hint: 'We found them and will pitch' },
+  { id: 'prospect', name: 'New lead' },
+  { id: 'enquiry', name: 'Enquiry' },
 ];
 
 export const OUTCOMES = [

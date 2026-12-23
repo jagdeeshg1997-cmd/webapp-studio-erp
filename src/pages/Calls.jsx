@@ -131,7 +131,7 @@ function CallRow({ lead, t, onLog, onOpen }) {
           {lead.priority === 'hot' && <PriorityDot p="hot" />}
           <StageBadge status={boardStage(lead)} />
           {tag && <span className={`tag ${tag === 'Overdue' ? 'late' : 'today'}`}>{tag}</span>}
-          {lead.status === 'new' && !lead.call_attempts && <span className="tag new">{lead.lead_type === 'prospect' ? 'To pitch' : 'Not called'}</span>}
+          {lead.status === 'new' && !lead.call_attempts && <span className="tag new">{lead.lead_type === 'prospect' ? 'New lead' : 'Enquiry'}</span>}
         </div>
         <div className="small muted mt4">{[lead.company ? lead.name : null, lead.phone || lead.email, lead.city].filter(Boolean).join(' · ')}</div>
         {lead.service_interest && <div className="small mt4">{lead.service_interest}</div>}

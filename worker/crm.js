@@ -6,7 +6,7 @@ import { rowToLead, phoneKey, parseTable, sheetCsvUrl } from '../shared/leadmap.
 export const LEAD_STAGES = ['new', 'contacted', 'discovery', 'qualified', 'demo', 'proposal', 'concept', 'negotiation', 'won', 'lost'];
 export const OPEN_STAGES = LEAD_STAGES.filter((s) => !['won', 'lost'].includes(s));
 const STAGE_NAMES = {
-  prospect: 'New lead (to pitch)', new: 'New enquiry', contacted: 'Contacted', discovery: 'Discovery call', qualified: 'Qualified', demo: 'Demo',
+  prospect: 'New lead', new: 'Enquiry', contacted: 'Contacted', discovery: 'Discovery call', qualified: 'Qualified', demo: 'Demo',
   proposal: 'Proposal sent', concept: 'Concept & design', negotiation: 'Negotiation & finalisation', won: 'Won', lost: 'Lost',
 };
 export const stageName = (s) => STAGE_NAMES[s] || s;
@@ -99,7 +99,7 @@ export async function captureLead(db, raw, { channel, defaultSource, assign, use
   const id = r.meta.last_row_id;
   const who = owner ? (await first(db, 'SELECT name FROM users WHERE id = ?', owner))?.name : null;
   await run(db, "INSERT INTO lead_activities (lead_id, kind, body, user_id) VALUES (?, 'status', ?, ?)", id,
-    `${(leadType || (channel === 'website' ? 'enquiry' : 'prospect')) === 'prospect' ? 'New lead to pitch' : 'Enquiry'} added via ${label || channel}${who ? `, assigned to ${who}` : ''}.`, userId || null);
+    `${(leadType || (channel === 'website' ? 'enquiry' : 'prospect')) === 'prospect' ? 'New lead' : 'Enquiry'} added via ${label || channel}${who ? `, assigned to ${who}` : ''}.`, userId || null);
   return { added: true, id };
 }
 
@@ -200,7 +200,7 @@ export function registerCrm(app, { staffOnly, adminOnly, fail }) {
   app.post('/api/leads/:id/stage', staffOnly, async (c) => {
     const db = c.env.DB;
     const { status: target, lost_reason, note } = await c.req.json();
-    // "prospect" is the New lead (to pitch) column: stage New with lead type prospect. "new" is New enquiry.
+    // "prospect" is the New lead column (stage New, lead type prospect). "new" is the Enquiry column.
     if (target !== 'prospect' && !LEAD_STAGES.includes(target)) fail(400, 'Unknown stage.');
     const status = target === 'prospect' ? 'new' : target;
     const lead = await first(db, 'SELECT * FROM leads WHERE id = ?', c.req.param('id'));
