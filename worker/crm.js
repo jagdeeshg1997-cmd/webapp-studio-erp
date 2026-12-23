@@ -1,6 +1,7 @@
 // CRM: stage changes, tele-calling, assignment, and lead capture (website forms, spreadsheets, Google Sheet, API).
 import { all, first, run, today, getSettings } from './db.js';
 import { randomToken, sha256 } from './auth.js';
+import { startProject } from './handover.js';
 import { rowToLead, phoneKey, parseTable, sheetCsvUrl } from '../shared/leadmap.js';
 
 export const LEAD_STAGES = ['new', 'contacted', 'discovery', 'qualified', 'demo', 'proposal', 'concept', 'negotiation', 'won', 'lost'];
@@ -213,7 +214,8 @@ export function registerCrm(app, { staffOnly, adminOnly, fail }) {
     await run(db, "INSERT INTO lead_activities (lead_id, kind, body, user_id, is_demo) VALUES (?, 'status', ?, ?, ?)", lead.id,
       `${stageName(from)} → ${stageName(target)}${status === 'lost' && lost_reason ? ` (${String(lost_reason).slice(0, 200)})` : ''}${note ? `. ${String(note).slice(0, 1000)}` : ''}`,
       c.get('user').id, lead.is_demo);
-    return c.json({ ok: true });
+    const project_id = status === 'won' ? await startProject(db, lead.id, c.get('user').id) : null;
+    return c.json({ ok: true, project_id });
   });
 
   app.post('/api/leads/:id/assign', staffOnly, async (c) => {
@@ -258,7 +260,8 @@ export function registerCrm(app, { staffOnly, adminOnly, fail }) {
     if (follow && status !== 'lost' && status !== 'won') parts.push(`Next follow-up ${follow}${b.follow_up_time ? ` ${b.follow_up_time}` : ''}`);
     await run(db, "INSERT INTO lead_activities (lead_id, kind, body, user_id, is_demo, outcome) VALUES (?, 'call', ?, ?, ?, ?)",
       lead.id, parts.join('. '), c.get('user').id, lead.is_demo, b.outcome);
-    return c.json({ ok: true, status });
+    const project_id = status === 'won' && lead.status !== 'won' ? await startProject(db, lead.id, c.get('user').id) : null;
+    return c.json({ ok: true, status, project_id });
   });
 
   // ------------------------------------------------ numbers for the tele-calling desk and conversion report

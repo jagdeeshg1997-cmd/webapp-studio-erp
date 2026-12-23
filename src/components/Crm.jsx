@@ -1,6 +1,6 @@
 // Shared CRM pieces: lead card, call logging, lost reason, and the lead detail drawer.
 import { useMemo, useState } from 'react';
-import { Phone, Calendar, MessageCircle, Mail, UserCheck, FileText, Pencil, StickyNote, PhoneCall, Check, ChevronDown, ChevronUp, Flame, ArrowRightLeft, Globe, FileSpreadsheet, Bot, Upload, UserPlus } from 'lucide-react';
+import { Phone, Calendar, MessageCircle, Mail, UserCheck, FileText, Pencil, StickyNote, PhoneCall, Check, ChevronDown, ChevronUp, Flame, ArrowRightLeft, Globe, FileSpreadsheet, Bot, Upload, UserPlus, FolderKanban } from 'lucide-react';
 import { useApp, useFetch, go } from '../lib/store.jsx';
 import { api } from '../lib/api.js';
 import { money, shortDate, relDays, todayISO, addDays, cleanPhone, initials, fillTemplate } from '../lib/format.js';
@@ -186,7 +186,7 @@ export function LeadDetail({ lead, onClose, onEdit, onChanged }) {
   };
   const convert = async (won) => {
     const r = await api.post(`/leads/${lead.id}/convert`, { won });
-    if (won) toast('Converted to client');
+    if (won) toast(r.project_id ? 'Won. Client added and project opened' : 'Converted to client');
     await refresh();
     changed();
     return r.client_id;
@@ -198,7 +198,7 @@ export function LeadDetail({ lead, onClose, onEdit, onChanged }) {
   const setStage = async (status) => {
     if (status === cur) return;
     if (status === 'lost') return setLosing(true);
-    try { await api.post(`/leads/${lead.id}/stage`, { status }); changed(); } catch (e) { toast(e.message, 'error'); }
+    try { const r = await api.post(`/leads/${lead.id}/stage`, { status }); if (r.project_id) toast('Won. Project opened in Projects'); changed(); } catch (e) { toast(e.message, 'error'); }
   };
   const assign = async (owner_id) => {
     try { await api.post(`/leads/${lead.id}/assign`, { owner_id: owner_id ? Number(owner_id) : null }); toast(owner_id ? 'Assigned for follow-up' : 'Unassigned'); changed(); } catch (e) { toast(e.message, 'error'); }
@@ -214,8 +214,9 @@ export function LeadDetail({ lead, onClose, onEdit, onChanged }) {
       footer={<>
         <Button icon={Pencil} className="left" onClick={onEdit}>Edit</Button>
         {lead.client_id ? <Button icon={UserCheck} onClick={() => go(`/clients/${lead.client_id}`)}>Open client</Button>
-          : lead.status !== 'lost' && <Button icon={UserCheck} onClick={() => convert(true)}>Convert to client</Button>}
-        <Button variant="primary" icon={FileText} onClick={quote}>Create quotation</Button>
+          : lead.status !== 'lost' && <Button icon={UserCheck} onClick={() => convert(true)}>Mark won</Button>}
+        {lead.project_id ? <Button variant="primary" icon={FolderKanban} onClick={() => go(`/projects/${lead.project_id}`)}>Open project</Button>
+          : <Button variant="primary" icon={FileText} onClick={quote}>Create quotation</Button>}
       </>}>
       <div className="stack">
         <div className="row wrap" style={{ gap: 8 }}>

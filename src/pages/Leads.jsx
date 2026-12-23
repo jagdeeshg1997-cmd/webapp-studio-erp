@@ -69,8 +69,8 @@ export default function Leads({ query }) {
         if (boardStage(lead) === val) return;
         if (val === 'lost') return setLosing(lead);
         patch(lead.id, val === 'prospect' ? { status: 'new', lead_type: 'prospect' } : val === 'new' ? { status: 'new', lead_type: 'enquiry' } : { status: val });
-        await api.post(`/leads/${lead.id}/stage`, { status: val });
-        toast(`${who} → ${STAGES.find((s) => s.id === val).name}`);
+        const r = await api.post(`/leads/${lead.id}/stage`, { status: val });
+        toast(r.project_id ? `${who} won. Project opened in Projects` : `${who} → ${STAGES.find((s) => s.id === val).name}`);
       } else if (kind === 'owner') {
         const id = val === 'none' ? null : Number(val);
         if ((lead.owner_id || null) === id) return;

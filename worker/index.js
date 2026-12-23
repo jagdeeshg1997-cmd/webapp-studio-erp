@@ -7,6 +7,7 @@ import { computeTotals, r2 } from '../shared/calc.js';
 import { loadDemo, clearDemo, demoCounts } from './demo.js';
 import { seedRealData } from './realdata.js';
 import { registerSending } from './sending.js';
+import { startProject, linkDocToProject } from './handover.js';
 import { registerBackup, runBackup } from './backup.js';
 import { registerCrm, syncSheet, LEAD_STAGES } from './crm.js';
 
@@ -293,6 +294,10 @@ const RESOURCES = {
       if (row.status && (!old || row.status !== old.status)) row.stage_changed_at = new Date().toISOString().replace('T', ' ').slice(0, 19);
       if (row.status && row.status !== 'lost') row.lost_reason = null;
     },
+    after: async (c, id, old) => {
+      const l = await first(c.env.DB, 'SELECT status FROM leads WHERE id = ?', id);
+      if (l?.status === 'won' && old?.status !== 'won') await startProject(c.env.DB, Number(id), c.get('user').id);
+    },
     list: `SELECT l.*, cat.name source_name, cat.color source_color, u.name owner_name
            FROM leads l LEFT JOIN categories cat ON cat.id = l.source_id LEFT JOIN users u ON u.id = l.owner_id`,
     order: 'l.updated_at DESC',
@@ -412,6 +417,7 @@ for (const [name, cfg] of Object.entries(RESOURCES)) {
       const keys = Object.keys(row);
       newId = (await run(c.env.DB, `INSERT INTO ${name} (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`, ...keys.map((k) => row[k]))).meta.last_row_id;
     }
+    await cfg.after?.(c, newId, null);
     const created = await first(c.env.DB, `${cfg.list} WHERE ${alias}.id = ?`, newId);
     return c.json(parseExtra(created));
   });
@@ -425,6 +431,7 @@ for (const [name, cfg] of Object.entries(RESOURCES)) {
     if (cfg.touch) row.updated_at = new Date().toISOString().replace('T', ' ').slice(0, 19);
     const keys = Object.keys(row);
     if (keys.length) await run(c.env.DB, `UPDATE ${name} SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, ...keys.map((k) => row[k]), id);
+    await cfg.after?.(c, id, old);
     return c.json(parseExtra(await first(c.env.DB, `${cfg.list} WHERE ${alias}.id = ?`, id)));
   });
 
@@ -467,7 +474,8 @@ app.post('/api/leads/:id/convert', staffOnly, async (c) => {
   else await run(db, "UPDATE leads SET client_id = ?, updated_at = datetime('now') WHERE id = ?", clientId, lead.id);
   await run(db, "INSERT INTO lead_activities (lead_id, kind, body, user_id, is_demo) VALUES (?, 'status', ?, ?, ?)", lead.id,
     won ? 'Converted to client (Won)' : 'Client record created', c.get('user').id, lead.is_demo);
-  return c.json({ client_id: clientId });
+  const project_id = won ? await startProject(db, lead.id, c.get('user').id) : null;
+  return c.json({ client_id: clientId, project_id });
 });
 
 // ---------------------------------------------------------------- documents
@@ -581,6 +589,7 @@ async function syncLead(db, docId, userId) {
   }
   await run(db, "INSERT INTO lead_activities (lead_id, kind, body, user_id, is_demo) VALUES (?, 'status', ?, ?, ?)",
     leadId, won ? `Won: ${d.number} (₹${Math.round(d.total).toLocaleString('en-IN')})` : `Proposal sent: ${d.number}`, userId, d.is_demo);
+  if (won) await startProject(db, leadId, userId, d.id);
 }
 
 app.post('/api/documents', staffOnly, async (c) => {
@@ -590,6 +599,7 @@ app.post('/api/documents', staffOnly, async (c) => {
   if (!b.items?.length) fail(400, 'Add at least one item.');
   const id = await insertDoc(c.env.DB, b.type, b, c.get('user').id);
   await syncLead(c.env.DB, id, c.get('user').id);
+  await linkDocToProject(c.env.DB, id);
   return c.json(await fullDoc(c.env.DB, 'd.id = ?', id));
 });
 
@@ -640,6 +650,7 @@ app.post('/api/documents/:id/convert', staffOnly, async (c) => {
     await run(db, "UPDATE payments SET document_id = ? WHERE document_id = ? AND direction = 'in'", id, src.id);
   }
   await syncLead(db, id, c.get('user').id);
+  await linkDocToProject(db, id);
   const newStatus = src.type === 'quotation' ? 'accepted' : src.type === 'sale_order' && to === 'invoice' ? 'invoiced' : src.status;
   await run(db, 'UPDATE documents SET status = ? WHERE id = ?', newStatus, src.id);
   return c.json({ id });

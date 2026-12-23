@@ -583,3 +583,17 @@ body.dnd-active .team-drop { border-style: dashed; border-color: var(--blue); }
 .g-row:not(.head) .g-today::before { display: none; }
 .g-bar .lbl.dark { color: var(--navy); text-shadow: none; }
 @media (max-width: 900px) { .search input::placeholder { color: transparent; } }
+
+/* ---------- installed-app feel ---------- */
+html, body { overscroll-behavior-y: none; -webkit-tap-highlight-color: transparent; }
+.bottom-nav, .btn, .tabs, .segmented, .kcol-head { -webkit-user-select: none; user-select: none; }
+.install-banner { display: flex; align-items: center; gap: 12px; background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; margin-bottom: 14px; box-shadow: var(--shadow); }
+.install-banner img { width: 40px; height: 40px; border-radius: 10px; }
+.install-banner b { display: block; font-size: 14px; color: var(--navy); }
+.install-banner span { font-size: 12.5px; color: var(--muted); }
+.install-banner .x { border: 0; background: none; color: var(--muted); padding: 6px; }
+.install-steps { margin: 0; padding-left: 20px; display: grid; gap: 10px; line-height: 1.5; }
+.install-steps svg { vertical-align: -3px; color: var(--blue, #2F80ED); }
+@media (display-mode: standalone) {
+  .topbar { padding-top: calc(10px + env(safe-area-inset-top)); }
+}

@@ -1,7 +1,8 @@
+import { InstallBanner, useInstall } from './components/InstallApp.jsx';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   LayoutDashboard, Users, Building2, FileText, ClipboardCheck, Receipt, FolderKanban, ListChecks, ArrowDownLeft, ArrowUpRight,
-  Wallet, Repeat, Package, Settings as SettingsIcon, PhoneCall, MoreHorizontal, Search, Plus, Menu as MenuIcon, LogOut, KeyRound, ChevronDown,
+  Wallet, Repeat, Package, Settings as SettingsIcon, PhoneCall, MoreHorizontal, Search, Plus, Menu as MenuIcon, LogOut, KeyRound, Download, ChevronDown,
 } from 'lucide-react';
 import { api } from './lib/api.js';
 import { AppProvider, useApp, useRoute, go } from './lib/store.jsx';
@@ -83,6 +84,7 @@ function Shell() {
   const [open, setOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const [pwOpen, setPwOpen] = useState(false);
+  const install = useInstall();
   const section = route.parts[0] || 'dashboard';
 
   useEffect(() => { setOpen(false); window.scrollTo(0, 0); }, [route.path]);
@@ -122,6 +124,7 @@ function Shell() {
               <ChevronDown size={16} />
             </div>
           )}>
+            {install.can && <button onClick={install.install}><Download />Install app</button>}
             <button onClick={() => setPwOpen(true)}><KeyRound />Change password</button>
             <hr />
             <button onClick={onSignOut}><LogOut />Sign out</button>
@@ -150,6 +153,7 @@ function Shell() {
           </Menu>
         </header>
         <main className="content" key={route.path}>
+          {(route.parts[0] || 'dashboard') === 'dashboard' && <InstallBanner />}
           <Page route={route} />
         </main>
       </div>
@@ -161,6 +165,7 @@ function Shell() {
         <button type="button" className={open ? 'on' : ''} onClick={() => setOpen(true)}><MoreHorizontal /><span>More</span></button>
       </nav>
       {pwOpen && <ChangePassword onClose={() => setPwOpen(false)} />}
+      {install.helpModal}
     </div>
   );
 }

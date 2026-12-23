@@ -60,10 +60,9 @@ export default function Calls() {
   return (
     <>
       <div className="page-head">
-        <div><h1>Tele-calling</h1><p>{longDate(t)} · call, log the outcome, set the next follow-up</p></div>
+        <div><h1>Tele-calling</h1><p>{longDate(t)}</p></div>
         <div className="page-actions">
-          <Button icon={Upload} onClick={() => setImporting(true)}>Import leads</Button>
-          <Button variant="primary" icon={Plus} onClick={() => go('/leads?new=1')}>Add enquiry</Button>
+          <Button variant="primary" icon={Plus} onClick={() => go('/leads?new=1')}>Add lead</Button>
         </div>
       </div>
 

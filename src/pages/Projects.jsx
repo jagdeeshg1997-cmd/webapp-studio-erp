@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Plus, FolderKanban, Pencil, GanttChart, LayoutGrid, List, Calendar, IndianRupee, Receipt } from 'lucide-react';
+import { PaymentForm } from './Payments.jsx';
+import { Plus, FolderKanban, Pencil, GanttChart, LayoutGrid, List, Calendar, IndianRupee, Receipt, BellRing } from 'lucide-react';
 import { useApp, useFetch, go } from '../lib/store.jsx';
 import { money, shortDate, todayISO, addDays, daysBetween } from '../lib/format.js';
 import { Button, Card, Loading, Empty, StatusBadge, Ring, Segmented, Tabs, label } from '../components/ui.jsx';
@@ -69,7 +70,8 @@ export function ProjectDetail({ id }) {
   const { lookups } = useApp();
   const { data: p, reload } = useFetch(`/projects/${id}`);
   const { data: allTasks, reload: reloadTasks } = useFetch('/tasks');
-  const { data: docs } = useFetch('/documents');
+  const { data: docs, reload: reloadDocs } = useFetch('/documents');
+  const [paying, setPaying] = useState(null);
   const [view, setView] = useState(() => localStorage.getItem('ws.project.view') || 'timeline');
   const [editing, setEditing] = useState(false);
   const [task, setTask] = useState(null);
@@ -79,6 +81,15 @@ export function ProjectDetail({ id }) {
   const changeView = (v) => { setView(v); localStorage.setItem('ws.project.view', v); };
   const refresh = () => { reload(); reloadTasks(); };
   const late = tasks.filter((t) => t.status !== 'done' && t.due_date && t.due_date < todayISO()).length;
+  const live = myDocs.filter((d) => !['draft', 'cancelled'].includes(d.state));
+  const invoices = live.filter((d) => d.type === 'invoice');
+  const orders = live.filter((d) => d.type === 'sale_order' && d.status === 'confirmed');
+  const invoiced = invoices.reduce((a, d) => a + d.total, 0);
+  const received = [...invoices, ...orders].reduce((a, d) => a + (d.paid || 0), 0);
+  const dues = [...invoices.filter((d) => d.balance > 0.5), ...orders.filter((d) => d.balance > 0.5)]
+    .sort((a, b) => (a.due_date || '9999').localeCompare(b.due_date || '9999'));
+  const toCollect = dues.reduce((a, d) => a + d.balance, 0);
+  const overdueAmt = dues.filter((d) => d.state === 'overdue').reduce((a, d) => a + d.balance, 0);
 
   return (
     <>
@@ -96,11 +107,28 @@ export function ProjectDetail({ id }) {
         </div>
       </div>
       <div className="grid g4 mb16">
-        <div className="card stat"><div className="label">Completion</div><div className="value">{Math.round(p.progress)}%</div><div className="foot">{p.done_count} of {p.task_count} tasks done</div></div>
-        <div className="card stat"><div className="label">Late tasks</div><div className="value" style={{ color: late ? 'var(--red)' : undefined }}>{late}</div></div>
+        <div className="card stat"><div className="label">Completion</div><div className="value">{Math.round(p.progress)}%</div><div className="foot">{p.done_count} of {p.task_count} tasks done{late ? <span style={{ color: 'var(--red)' }}> · {late} late</span> : ''}</div></div>
         <div className="card stat"><div className="label">Project value</div><div className="value">{money(p.budget)}</div></div>
-        <div className="card stat"><div className="label">Invoiced</div><div className="value">{money(myDocs.filter((d) => d.type === 'invoice' && d.state !== 'draft' && d.state !== 'cancelled').reduce((a, d) => a + d.total, 0))}</div></div>
+        <div className="card stat"><div className="label">Invoiced</div><div className="value">{money(invoiced)}</div><div className="foot">{money(received)} received</div></div>
+        <div className="card stat"><div className="label">To collect</div><div className="value" style={{ color: overdueAmt ? 'var(--red)' : undefined }}>{money(toCollect)}</div><div className="foot">{overdueAmt ? `${money(overdueAmt)} overdue` : dues.length ? `${dues.length} pending` : 'All settled'}</div></div>
       </div>
+      {dues.length > 0 && (
+        <Card className="mb16" title="Payment follow-ups" pad={false}>
+          <div className="mt8">{dues.map((d) => {
+            const days = d.due_date ? daysBetween(todayISO(), d.due_date) : null;
+            const when = d.type === 'sale_order' ? 'Advance / balance on order' : days === null ? 'No due date' : days < 0 ? `Overdue by ${-days} day${days === -1 ? '' : 's'}` : days === 0 ? 'Due today' : `Due ${shortDate(d.due_date)}`;
+            return (
+              <div key={d.id} className="list-row pay-row">
+                <BellRing size={16} color={days !== null && days < 0 ? '#DC2626' : '#5B636B'} />
+                <div className="grow click" onClick={() => go(`/doc/${d.id}`)}>
+                  <div className="cell-title">{d.number} <span className="mono">{money(d.balance)}</span></div>
+                  <div className={`small ${days !== null && days < 0 ? 'overdue' : 'muted'}`}>{when}{d.paid > 0 ? ` · ${money(d.paid)} paid` : ''}</div>
+                </div>
+                <Button size="sm" icon={IndianRupee} onClick={() => setPaying(d)}>Record</Button>
+              </div>);
+          })}</div>
+        </Card>
+      )}
       <Card pad={false}>
         {tasks.length === 0 ? <Empty title="No tasks yet" action={<Button variant="primary" icon={Plus} onClick={() => setTask({ project_id: p.id })}>Add the first task</Button>}>Break the project into tasks with start and due dates to build its timeline.</Empty>
           : view === 'timeline' ? <Gantt tasks={tasks} projects={lookups.projects.filter((x) => x.id === p.id)} onOpen={setTask} groupBy={false} />
@@ -120,6 +148,8 @@ export function ProjectDetail({ id }) {
       {p.description && <Card className="mt16" title="Description"><div style={{ whiteSpace: 'pre-wrap' }}>{p.description}</div></Card>}
       {editing && <FormDrawer title="Edit project" resource="projects" module="projects" schema={projectSchema} initial={p} onClose={() => setEditing(false)} onSaved={(x) => (x ? reload() : go('/projects'))} />}
       {task && <TaskForm initial={task} onClose={() => setTask(null)} onSaved={refresh} />}
+      {paying && <PaymentForm direction="in" initial={{ document_id: paying.id, client_id: paying.client_id, amount: Math.max(0, paying.balance), category_id: '' }}
+        onClose={() => setPaying(null)} onSaved={() => { setPaying(null); reloadDocs(); }} />}
     </>
   );
 }
