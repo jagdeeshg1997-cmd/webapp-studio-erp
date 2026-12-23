@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Plus, LayoutGrid, List, Users, BarChart3, Search, Upload, UserPlus, Hand } from 'lucide-react';
+import { Plus, LayoutGrid, List, Users, BarChart3, Search, Upload, UserPlus, Hand, Contact } from 'lucide-react';
 import { useApp, useFetch } from '../lib/store.jsx';
 import { api } from '../lib/api.js';
 import { money, shortDate, todayISO, compact, initials } from '../lib/format.js';
@@ -7,6 +7,7 @@ import { Button, Segmented, Loading, Empty, Card, useUi, label } from '../compon
 import { FormDrawer } from '../components/FormDrawer.jsx';
 import { LeadCard, LeadDetail, LostModal, StageBadge, PriorityDot, OwnerChip, followLabel } from '../components/Crm.jsx';
 import LeadImport from '../components/LeadImport.jsx';
+import { canPickContacts, parseVcf } from '../lib/contacts.js';
 import { useDnd } from '../lib/dnd.js';
 import { STAGES, STAGE_IDS, isOpen, boardStage, PRIORITIES, LEAD_TYPES, outcomeName, CHANNELS } from '../lib/crm.js';
 
@@ -43,7 +44,7 @@ export default function Leads({ query }) {
   const [editing, setEditing] = useState(query.new ? {} : null);
   const [openId, setOpenId] = useState(query.open ? Number(query.open) : null);
   const [losing, setLosing] = useState(null);
-  const [importing, setImporting] = useState(!!query.import);
+  const [importing, setImporting] = useState(query.import ? 'file' : null);
   const [rows, setRows] = useState(null);
   const [showClosed, setShowClosed] = useState({});
   useEffect(() => localStorage.setItem('ws.leads.view2', view), [view]);
@@ -91,7 +92,8 @@ export default function Leads({ query }) {
       <div className="page-head">
         <div><h1>Leads & CRM</h1><p>{openCount} open · {dueCount} due for follow-up · drag a card to change its stage or hand it to a team member</p></div>
         <div className="page-actions">
-          <Button icon={Upload} onClick={() => setImporting(true)}>Import</Button>
+          <Button icon={Contact} onClick={() => setImporting('contacts')}>From contacts</Button>
+          <Button icon={Upload} onClick={() => setImporting('file')}>Import</Button>
           <Button icon={Plus} onClick={() => setEditing({ lead_type: 'prospect' })}>Add new lead</Button>
           <Button variant="primary" icon={Plus} onClick={() => setEditing({ lead_type: 'enquiry' })}>Add enquiry</Button>
         </div>
@@ -180,13 +182,14 @@ export default function Leads({ query }) {
       {editing && (
         <FormDrawer title={editing.id ? 'Edit lead' : editing.lead_type === 'prospect' ? 'New lead' : 'Enquiry'} resource="leads" module="leads" schema={leadSchema}
           initial={{ status: 'new', priority: 'warm', lead_type: 'enquiry', follow_up_date: todayISO(), owner_id: editing.id ? undefined : user.id, ...editing }}
-          onClose={() => setEditing(null)} onSaved={() => reload()} />
+          onClose={() => setEditing(null)} onSaved={() => reload()}
+          top={editing.id ? undefined : (fill) => <ContactFill fill={fill} />} />
       )}
       {openLead && !editing && (
         <LeadDetail lead={openLead} onClose={() => setOpenId(null)} onEdit={() => setEditing(openLead)} onChanged={reload} />
       )}
       {losing && <LostModal lead={losing} onClose={() => setLosing(null)} onDone={() => { setLosing(null); reload(); }} />}
-      {importing && <LeadImport onClose={() => setImporting(false)} onDone={reload} />}
+      {importing && <LeadImport initialTab={importing} onClose={() => setImporting(null)} onDone={reload} />}
     </>
   );
 }
@@ -298,6 +301,32 @@ function Report({ leads }) {
         </table></div>
       </Card>
     </div>
+  );
+}
+
+/** In the Add lead / Add enquiry form: pick one person from the phone's contacts to fill name, phone and email. */
+function ContactFill({ fill }) {
+  const { toast } = useUi();
+  const vcf = async (f) => {
+    if (!f) return;
+    const r = parseVcf(await f.text())[0];
+    if (!r) return toast('No contact with a phone number or email in that file.', 'error');
+    fill({ name: r.Name, phone: r.Phone, email: r.Email, company: r.Company || undefined });
+  };
+  if (canPickContacts()) {
+    return (
+      <Button type="button" icon={Contact} className="w100" onClick={async () => {
+        try {
+          const [c] = await navigator.contacts.select(['name', 'tel', 'email'], { multiple: false });
+          if (c) fill({ name: (c.name || [])[0] || '', phone: (c.tel || [])[0] || '', email: (c.email || [])[0] || '' });
+        } catch (e) { if (e?.name !== 'AbortError') toast('Could not open your contacts.', 'error'); }
+      }}>Pick from phone contacts</Button>
+    );
+  }
+  return (
+    <label className="btn w100" style={{ cursor: 'pointer' }}><Contact />Fill from a contact card (.vcf)
+      <input type="file" accept=".vcf,text/vcard,text/x-vcard" hidden onChange={(e) => vcf(e.target.files[0])} />
+    </label>
   );
 }
 

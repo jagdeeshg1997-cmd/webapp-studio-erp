@@ -1,10 +1,11 @@
 // Bring leads in from an Excel / CSV file, rows pasted from a spreadsheet, or the linked Google Sheet.
 import { useMemo, useState } from 'react';
-import { Upload, ClipboardPaste, FileSpreadsheet, Download, RefreshCw, CheckCircle2 } from 'lucide-react';
+import { Upload, FileSpreadsheet, Download, RefreshCw, CheckCircle2, Contact, Smartphone } from 'lucide-react';
 import { useApp } from '../lib/store.jsx';
 import { api } from '../lib/api.js';
 import { Button, Drawer, Field, Tabs, useUi } from './ui.jsx';
 import { readXlsx } from '../lib/xlsx.js';
+import { canPickContacts, pickContacts, parseVcf } from '../lib/contacts.js';
 import { parseTable, arraysToObjects, rowToLead, LEAD_TEMPLATE_COLUMNS } from '../../shared/leadmap.js';
 
 const SAMPLE = [
@@ -21,10 +22,10 @@ export function downloadTemplate() {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
-export default function LeadImport({ onClose, onDone }) {
+export default function LeadImport({ onClose, onDone, initialTab = 'file' }) {
   const { lookups, isAdmin, settings, setSettings } = useApp();
   const { toast } = useUi();
-  const [tab, setTab] = useState('file');
+  const [tab, setTab] = useState(initialTab);
   const [rows, setRows] = useState(null);
   const [fileName, setFileName] = useState('');
   const [paste, setPaste] = useState('');
@@ -49,6 +50,21 @@ export default function LeadImport({ onClose, onDone }) {
       else if (/\.(csv|tsv|txt)$/i.test(f.name)) setRows(parseTable(await f.text()));
       else throw new Error('Choose an .xlsx or .csv file. For an old .xls file, open it and save as .xlsx or CSV first.');
     } catch (e) { setRows(null); toast(e.message, 'error'); }
+  };
+
+  const fromPhone = async () => {
+    try {
+      const picked = await pickContacts();
+      if (!picked.length) return;
+      setResult(null); setFileName('phone contacts'); setSource('Phone contacts'); setRows(picked);
+    } catch (e) { if (e?.name !== 'AbortError') toast('Could not open your contacts. Try the contacts file option below.', 'error'); }
+  };
+  const fromVcf = async (f) => {
+    if (!f) return;
+    setResult(null);
+    const r = parseVcf(await f.text());
+    if (!r.length) return toast('No contacts with a phone number or email were found in that file.', 'error');
+    setFileName(f.name); setSource('Phone contacts'); setRows(r);
   };
 
   const run = async () => {
@@ -80,7 +96,7 @@ export default function LeadImport({ onClose, onDone }) {
       </> : <Button onClick={onClose}>Close</Button>}>
       <div className="stack">
         <Tabs value={tab} onChange={(t) => { setTab(t); setRows(null); setResult(null); }} items={[
-          { value: 'file', label: 'Excel / CSV file' }, { value: 'paste', label: 'Paste rows' }, { value: 'sheet', label: 'Google Sheet' }]} />
+          { value: 'contacts', label: 'Phone contacts' }, { value: 'file', label: 'Excel / CSV' }, { value: 'paste', label: 'Paste rows' }, { value: 'sheet', label: 'Google Sheet' }]} />
 
         {result ? (
           <div className="alert success"><CheckCircle2 /><div>
@@ -89,6 +105,23 @@ export default function LeadImport({ onClose, onDone }) {
           </div></div>
         ) : (
           <>
+            {tab === 'contacts' && (
+              <div className="stack">
+                {canPickContacts() && (
+                  <button type="button" className="dropzone" onClick={fromPhone}>
+                    <Smartphone size={28} />
+                    <div className="strong">Choose from my phone contacts</div>
+                    <div className="small muted">Tick the people to add. Only the name, number and email you pick are added.</div>
+                  </button>
+                )}
+                <label className="dropzone">
+                  <Contact size={28} />
+                  <div className="strong">{fileName && fileName !== 'phone contacts' ? fileName : 'Upload a contacts file (.vcf)'}</div>
+                  <div className="small muted">{canPickContacts() ? 'Or export contacts as a .vcf file and upload it.' : 'On iPhone: Contacts → select contacts → Share → save the .vcf file, then upload it here. On Android, open this page in Chrome to pick contacts directly.'}</div>
+                  <input type="file" accept=".vcf,text/vcard,text/x-vcard" onChange={(e) => fromVcf(e.target.files[0])} />
+                </label>
+              </div>
+            )}
             {tab === 'file' && (
               <label className="dropzone">
                 <FileSpreadsheet size={28} />
@@ -118,10 +151,10 @@ export default function LeadImport({ onClose, onDone }) {
               </div>
             )}
 
-            <div className="row wrap" style={{ gap: 8 }}>
+            {tab !== 'contacts' && <div className="row wrap" style={{ gap: 8 }}>
               <Button size="sm" variant="ghost" icon={Download} onClick={downloadTemplate}>Download column template</Button>
               <span className="tiny muted">Columns: {LEAD_TEMPLATE_COLUMNS.join(', ')}. Other columns are kept in the lead's notes.</span>
-            </div>
+            </div>}
 
             {tab !== 'sheet' && rows && (
               <>

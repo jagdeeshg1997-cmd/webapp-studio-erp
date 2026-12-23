@@ -98,7 +98,7 @@ export function FieldInput({ f, value, onChange, values }) {
  * Generic create/edit drawer.
  * schema: [{ name, label, type, required, full, options, module, hint }] or { section: 'Title' }
  */
-export function FormDrawer({ title, resource, schema, initial, module, onClose, onSaved, wide, transform, deletable = true, extraFooter }) {
+export function FormDrawer({ title, resource, schema, initial, module, onClose, onSaved, wide, transform, deletable = true, extraFooter, top }) {
   const { toast, confirm } = useUi();
   const { refresh } = useApp();
   const [values, setValues] = useState(() => ({ extra: {}, ...initial }));
@@ -145,6 +145,7 @@ export function FormDrawer({ title, resource, schema, initial, module, onClose, 
       </>}>
       <form id="form-drawer" className="form-grid" onSubmit={submit}>
         {error && <div className="alert error full">{error}</div>}
+        {top && <div className="full">{top((patch) => setValues((s) => ({ ...s, ...patch })), values)}</div>}
         {schema.map((f, i) => f.section
           ? <div key={i} className="form-section">{f.section}</div>
           : (

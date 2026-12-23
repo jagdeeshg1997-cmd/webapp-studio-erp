@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   LayoutDashboard, Users, Building2, FileText, ClipboardCheck, Receipt, FolderKanban, ListChecks, ArrowDownLeft, ArrowUpRight,
-  Wallet, Repeat, Package, Settings as SettingsIcon, PhoneCall, Search, Plus, Menu as MenuIcon, LogOut, KeyRound, ChevronDown,
+  Wallet, Repeat, Package, Settings as SettingsIcon, PhoneCall, MoreHorizontal, Search, Plus, Menu as MenuIcon, LogOut, KeyRound, ChevronDown,
 } from 'lucide-react';
 import { api } from './lib/api.js';
 import { AppProvider, useApp, useRoute, go } from './lib/store.jsx';
@@ -136,6 +136,7 @@ function Shell() {
           <div className="grow" />
           <Menu trigger={(t) => <Button variant="primary" icon={Plus} onClick={t}>New</Button>}>
             <button onClick={() => go('/leads?new=1')}><Users />Lead / enquiry</button>
+            <button onClick={() => go('/calls')}><PhoneCall />Log a call</button>
             <button onClick={() => go('/doc/new?type=quotation')}><FileText />Quotation</button>
             <button onClick={() => go('/doc/new?type=sale_order')}><ClipboardCheck />Sale order</button>
             <button onClick={() => go('/doc/new?type=invoice')}><Receipt />Invoice</button>
@@ -152,6 +153,13 @@ function Shell() {
           <Page route={route} />
         </main>
       </div>
+      <nav className="bottom-nav" aria-label="Main">
+        {[{ to: 'dashboard', label: 'Home', icon: LayoutDashboard }, { to: 'leads', label: 'Leads', icon: Users }, { to: 'calls', label: 'Calls', icon: PhoneCall },
+          { to: 'invoices', label: 'Invoices', icon: Receipt }].map((it) => (
+          <a key={it.to} href={`#/${it.to}`} className={section === it.to ? 'on' : ''}><it.icon /><span>{it.label}</span></a>
+        ))}
+        <button type="button" className={open ? 'on' : ''} onClick={() => setOpen(true)}><MoreHorizontal /><span>More</span></button>
+      </nav>
       {pwOpen && <ChangePassword onClose={() => setPwOpen(false)} />}
     </div>
   );

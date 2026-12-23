@@ -42,14 +42,14 @@ export function DocumentList({ type, query = {} }) {
         </div>
         <div className="table-wrap">
           <table className="tbl">
-            <thead><tr><th>Number</th><th>Client</th><th>Date</th><th>{type === 'quotation' ? 'Valid until' : type === 'invoice' ? 'Due' : 'Delivery'}</th><th className="num">Total</th>{type === 'invoice' && <th className="num">Balance</th>}<th>Status</th></tr></thead>
+            <thead><tr><th>Number</th><th className="hide-sm">Client</th><th className="hide-sm">Date</th><th className="hide-sm">{type === 'quotation' ? 'Valid until' : type === 'invoice' ? 'Due' : 'Delivery'}</th><th className="num">Total</th>{type === 'invoice' && <th className="num">Balance</th>}<th>Status</th></tr></thead>
             <tbody>
               {rows.map((d) => (
                 <tr key={d.id} className="click" onClick={() => go(`/doc/${d.id}`)}>
-                  <td><div className="cell-title">{d.number}</div>{d.title && <div className="cell-sub">{d.title}</div>}</td>
-                  <td>{d.client_name}</td>
-                  <td className="muted">{shortDate(d.date)}</td>
-                  <td className={`muted ${d.state === 'overdue' ? 'overdue' : ''}`}>{shortDate(d.due_date)}</td>
+                  <td><div className="cell-title">{d.number}</div>{d.title && <div className="cell-sub hide-sm">{d.title}</div>}<div className="cell-sub show-sm">{d.client_name} · {shortDate(d.date)}</div></td>
+                  <td className="hide-sm">{d.client_name}</td>
+                  <td className="muted hide-sm">{shortDate(d.date)}</td>
+                  <td className={`muted hide-sm ${d.state === 'overdue' ? 'overdue' : ''}`}>{shortDate(d.due_date)}</td>
                   <td className="num strong">{money(d.total)}</td>
                   {type === 'invoice' && <td className="num">{d.state === 'paid' ? <span className="faint">—</span> : money(d.balance)}</td>}
                   <td><StatusBadge status={d.state} /></td>
