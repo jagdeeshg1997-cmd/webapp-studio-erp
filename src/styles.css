@@ -507,8 +507,13 @@ body.dnd-active .team-drop { border-style: dashed; border-color: var(--blue); }
   .topbar { padding-top: calc(10px + env(safe-area-inset-top)); }
   .page-head { margin: 4px 0 14px; align-items: flex-start; }
   .page-head p { font-size: 12.5px; }
-  .page-actions { width: 100%; }
-  .page-actions > .btn, .page-actions > a.btn { flex: 1 1 auto; justify-content: center; }
+  /* page buttons: two per row, an odd last one takes the full row */
+  .page-actions { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .page-actions > * { min-width: 0; }
+  .page-actions > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .page-actions .btn, .page-actions > .rel > .btn { width: 100%; justify-content: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .page-actions > .btn-group, .page-actions > .rel { grid-column: 1 / -1; }
+  .page-actions > .rel > .btn::after { content: 'More options'; }
   .tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
   .tabs::-webkit-scrollbar, .underline-tabs::-webkit-scrollbar, .team-strip::-webkit-scrollbar, .stepper-pills::-webkit-scrollbar { display: none; }
   .tab { flex: none; }
@@ -521,8 +526,11 @@ body.dnd-active .team-drop { border-style: dashed; border-color: var(--blue); }
   .drawer, .drawer.wide { width: 100%; max-width: 100%; border-radius: 0; }
   .ov-foot { padding-bottom: calc(14px + env(safe-area-inset-bottom)); }
   .modal { width: 100%; max-width: 100%; margin: auto 0 0; border-radius: 18px 18px 0 0; max-height: 92%; }
-  .ov-foot .btn { flex: 1 1 auto; justify-content: center; }
-  .ov-foot .btn.left { flex: 0 0 auto; }
+  .ov-foot { flex-wrap: wrap; padding-left: 16px; padding-right: 16px; }
+  .ov-foot .btn, .ov-foot > a.btn { flex: 1 1 40%; min-width: 0; justify-content: center; white-space: nowrap; margin: 0 !important; }
+  .ov-head { padding-left: 16px; padding-right: 16px; }
+  .ov-body { padding-left: 16px; padding-right: 16px; }
+  .info-grid { grid-template-columns: 1fr 1fr !important; gap: 8px; }
 }
 
 /* ---------- responsive ---------- */

@@ -108,7 +108,7 @@ export default function Leads({ query }) {
           {team.filter((u) => u.id !== user.id).map((u) => <option key={u.id} value={String(u.id)}>{u.name}</option>)}
         </select>
         <select className="select" value={type} onChange={(e) => setType(e.target.value)} aria-label="Type">
-          <option value="">New leads and enquiries</option>
+          <option value="">All types</option>
           <option value="prospect">New leads</option>
           <option value="enquiry">Enquiries</option>
         </select>
