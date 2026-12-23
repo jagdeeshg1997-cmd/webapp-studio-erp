@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Plus, LayoutGrid, List, Users, BarChart3, Search, Upload, UserPlus, Hand, Contact } from 'lucide-react';
+import { Plus, LayoutGrid, List, Users, BarChart3, Search, Upload, UserPlus, Hand, Contact, SlidersHorizontal } from 'lucide-react';
 import { useApp, useFetch } from '../lib/store.jsx';
 import { api } from '../lib/api.js';
 import { money, shortDate, todayISO, compact, initials } from '../lib/format.js';
-import { Button, Segmented, Loading, Empty, Card, useUi, label } from '../components/ui.jsx';
+import { Button, Menu, Segmented, Loading, Empty, Card, useUi, label } from '../components/ui.jsx';
 import { FormDrawer } from '../components/FormDrawer.jsx';
 import { LeadCard, LeadDetail, LostModal, StageBadge, PriorityDot, OwnerChip, followLabel } from '../components/Crm.jsx';
 import LeadImport from '../components/LeadImport.jsx';
@@ -47,6 +47,7 @@ export default function Leads({ query }) {
   const [importing, setImporting] = useState(query.import ? 'file' : null);
   const [rows, setRows] = useState(null);
   const [showClosed, setShowClosed] = useState({});
+  const [filters, setFilters] = useState(false);
   useEffect(() => localStorage.setItem('ws.leads.view2', view), [view]);
   useEffect(() => localStorage.setItem('ws.leads.owner', owner), [owner]);
   useEffect(() => { if (data) setRows(data); }, [data]);
@@ -83,6 +84,7 @@ export default function Leads({ query }) {
   });
 
   if (!rows) return <Loading />;
+  const filterCount = (owner !== 'all' ? 1 : 0) + (type ? 1 : 0) + (prio ? 1 : 0);
   const openLead = rows.find((l) => l.id === openId);
   const openCount = rows.filter(isOpen).length;
   const dueCount = rows.filter((l) => isOpen(l) && l.follow_up_date && l.follow_up_date <= todayISO()).length;
@@ -90,32 +92,43 @@ export default function Leads({ query }) {
   return (
     <>
       <div className="page-head">
-        <div><h1>Leads & CRM</h1><p>{openCount} open · {dueCount} due for follow-up · drag a card to change its stage or hand it to a team member</p></div>
+        <div><h1>Leads</h1><p>{openCount} open{dueCount ? ` · ${dueCount} to follow up` : ''}</p></div>
         <div className="page-actions">
-          <Button icon={Contact} onClick={() => setImporting('contacts')}>From contacts</Button>
-          <Button icon={Upload} onClick={() => setImporting('file')}>Import</Button>
-          <Button icon={Plus} onClick={() => setEditing({ lead_type: 'prospect' })}>Add new lead</Button>
-          <Button variant="primary" icon={Plus} onClick={() => setEditing({ lead_type: 'enquiry' })}>Add enquiry</Button>
+          <Menu trigger={(t) => <Button variant="primary" icon={Plus} onClick={t}>Add lead</Button>}>
+            <button onClick={() => setEditing({ lead_type: 'prospect' })}><UserPlus />New lead</button>
+            <button onClick={() => setEditing({ lead_type: 'enquiry' })}><Plus />Enquiry</button>
+            <hr />
+            <button onClick={() => setImporting('contacts')}><Contact />From phone contacts</button>
+            <button onClick={() => setImporting('file')}><Upload />Import Excel / sheet</button>
+          </Menu>
         </div>
       </div>
 
       <div className="crm-toolbar">
-        <div className="search"><Search /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, phone, need…" /></div>
-        <select className="select" value={owner} onChange={(e) => setOwner(e.target.value)} aria-label="Whose leads">
-          <option value="all">Everyone's leads</option>
-          <option value="me">My leads</option>
-          <option value="none">Not assigned</option>
-          {team.filter((u) => u.id !== user.id).map((u) => <option key={u.id} value={String(u.id)}>{u.name}</option>)}
-        </select>
-        <select className="select" value={type} onChange={(e) => setType(e.target.value)} aria-label="Type">
-          <option value="">All types</option>
-          <option value="prospect">New leads</option>
-          <option value="enquiry">Enquiries</option>
-        </select>
-        <select className="select" value={prio} onChange={(e) => setPrio(e.target.value)} aria-label="Temperature">
-          <option value="">All temperatures</option>
-          {PRIORITIES.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-        </select>
+        <div className="search"><Search /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search leads" /></div>
+        <Button className={`filter-btn ${filterCount ? 'on' : ''}`} icon={SlidersHorizontal} onClick={() => setFilters((f) => !f)} aria-label="Filters">
+          <span className="hide-sm">Filters</span>{filterCount > 0 && <span className="fcount">{filterCount}</span>}
+        </Button>
+        {filters && (
+          <div className="crm-filters">
+            <select className="select" value={owner} onChange={(e) => setOwner(e.target.value)} aria-label="Whose leads">
+              <option value="all">Everyone</option>
+              <option value="me">Mine</option>
+              <option value="none">Not assigned</option>
+              {team.filter((u) => u.id !== user.id).map((u) => <option key={u.id} value={String(u.id)}>{u.name}</option>)}
+            </select>
+            <select className="select" value={type} onChange={(e) => setType(e.target.value)} aria-label="Type">
+              <option value="">All types</option>
+              <option value="prospect">New leads</option>
+              <option value="enquiry">Enquiries</option>
+            </select>
+            <select className="select" value={prio} onChange={(e) => setPrio(e.target.value)} aria-label="Temperature">
+              <option value="">Hot, warm, cold</option>
+              {PRIORITIES.map((p) => <option key={p.id} value={p.id}>{p.name} only</option>)}
+            </select>
+            {filterCount > 0 && <Button variant="ghost" size="sm" onClick={() => { setOwner('all'); setType(''); setPrio(''); }}>Clear</Button>}
+          </div>
+        )}
         <Segmented value={view} onChange={setView} items={[
           { value: 'board', label: 'Pipeline', icon: LayoutGrid }, { value: 'team', label: 'Team', icon: Users },
           { value: 'list', label: 'List', icon: List }, { value: 'report', label: 'Report', icon: BarChart3 }]} />
@@ -144,7 +157,7 @@ export default function Leads({ query }) {
               );
             })}
           </div>
-          <p className="tiny muted mt8 touch-hint"><Hand size={12} /> On a phone, press and hold a card, then drag it.</p>
+          <p className="tiny muted mt8 touch-hint"><Hand size={12} /> Press and hold a card to move it, or drop it on a person to hand it over.</p>
         </>
       )}
 
@@ -199,7 +212,6 @@ function TeamStrip({ team, leads }) {
   const open = leads.filter(isOpen);
   return (
     <div className="team-strip-wrap">
-      <div className="tiny muted mb8">Hand over for follow-up: drop a card on a team member</div>
       <div className="team-strip">
         {[{ id: 'none', name: 'Not assigned' }, ...team].map((u) => {
           const mine = open.filter((l) => (u.id === 'none' ? !l.owner_id : l.owner_id === u.id));

@@ -414,6 +414,10 @@ table.tbl { width: 100%; border-collapse: separate; border-spacing: 0; }
 .crm-toolbar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 16px; }
 .crm-toolbar .search { flex: 1 1 240px; max-width: 360px; }
 .crm-toolbar .select { width: auto; min-width: 150px; }
+.crm-filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; width: 100%; }
+.filter-btn { position: relative; }
+.filter-btn.on { border-color: var(--blue, #2f80ed); color: var(--navy); }
+.filter-btn .fcount { background: var(--navy); color: #fff; border-radius: 99px; font-size: 11px; min-width: 18px; height: 18px; display: inline-grid; place-items: center; padding: 0 5px; }
 .crm-board { grid-auto-columns: minmax(250px, 1fr); }
 .crm-board .kcol { border-top: 3px solid var(--c, var(--blue)); }
 .kcol-head .kdot { width: 8px; height: 8px; border-radius: 50%; background: var(--c); flex: none; }
@@ -476,7 +480,9 @@ body.dnd-active .team-drop { border-style: dashed; border-color: var(--blue); }
 @media (max-width: 900px) {
   .crm-board { grid-auto-columns: 82vw; scroll-snap-type: x proximity; }
   .crm-board .kcol { scroll-snap-align: start; }
-  .crm-toolbar .search { max-width: none; flex-basis: 100%; }
+  .crm-toolbar .search { max-width: none; flex: 1 1 0; min-width: 0; }
+  .crm-toolbar .filter-btn { flex: 0 0 auto; }
+  .crm-filters .select { flex: 1 1 45%; min-width: 0; }
   .crm-toolbar .select { flex: 1 1 140px; }
   .crm-toolbar .btn-group { width: 100%; }
   .crm-toolbar .btn-group button { flex: 1; justify-content: center; padding-left: 6px; padding-right: 6px; }
@@ -513,7 +519,7 @@ body.dnd-active .team-drop { border-style: dashed; border-color: var(--blue); }
   .page-actions > :last-child:nth-child(odd) { grid-column: 1 / -1; }
   .page-actions .btn, .page-actions > .rel > .btn { width: 100%; justify-content: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .page-actions > .btn-group, .page-actions > .rel { grid-column: 1 / -1; }
-  .page-actions > .rel > .btn::after { content: 'More options'; }
+  .page-actions > .rel > .btn.icon::after { content: 'More options'; }
   .tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
   .tabs::-webkit-scrollbar, .underline-tabs::-webkit-scrollbar, .team-strip::-webkit-scrollbar, .stepper-pills::-webkit-scrollbar { display: none; }
   .tab { flex: none; }
