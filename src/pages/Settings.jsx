@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Building2, Percent, Hash, Landmark, FileText, Share2, Tags, SlidersHorizontal, Users, Globe, Database, CloudUpload, Plus, Trash2, Pencil, AlertTriangle } from 'lucide-react';
+import { PhoneCall, Building2, Percent, Hash, Landmark, FileText, Share2, Tags, SlidersHorizontal, Users, Globe, Database, CloudUpload, Plus, Trash2, Pencil, AlertTriangle } from 'lucide-react';
 import { useApp, useFetch, go } from '../lib/store.jsx';
 import { api } from '../lib/api.js';
 import { shortDate } from '../lib/format.js';
@@ -7,6 +7,7 @@ import { Button, Card, Field, Switch, Loading, Badge, Modal, ColorPicker, useUi,
 import { fyStartYear } from '../../shared/calc.js';
 import { useSendingStatus } from '../components/Sending.jsx';
 import BackupSettings from '../components/BackupSettings.jsx';
+import CrmSettings from '../components/CrmSettings.jsx';
 
 const TABS = [
   { id: 'business', label: 'Business', icon: Building2 },
@@ -15,6 +16,7 @@ const TABS = [
   { id: 'bank', label: 'Bank & UPI', icon: Landmark },
   { id: 'documents', label: 'Documents', icon: FileText },
   { id: 'sending', label: 'WhatsApp & Email', icon: Share2 },
+  { id: 'crm', label: 'CRM & lead capture', icon: PhoneCall },
   { id: 'categories', label: 'Categories', icon: Tags },
   { id: 'fields', label: 'Custom fields', icon: SlidersHorizontal },
   { id: 'users', label: 'Users & access', icon: Users },
@@ -43,6 +45,7 @@ export default function Settings({ tab = 'business' }) {
       ]} />}
       {tab === 'documents' && <DocumentSettings />}
       {tab === 'sending' && <SendingSettings />}
+      {tab === 'crm' && <CrmSettings />}
       {tab === 'categories' && <Categories />}
       {tab === 'fields' && <CustomFields />}
       {tab === 'users' && <UsersAdmin />}

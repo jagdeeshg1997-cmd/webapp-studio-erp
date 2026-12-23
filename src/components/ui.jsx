@@ -55,7 +55,8 @@ export function Badge({ tone = '', dot, children, className = '' }) {
 }
 
 const STATUS_TONES = {
-  new: 'blue', contacted: 'violet', qualified: 'amber', proposal: 'blue', won: 'green', lost: 'red',
+  new: 'blue', contacted: 'violet', discovery: 'violet', qualified: 'amber', demo: 'blue', proposal: 'blue', concept: 'violet', negotiation: 'amber', won: 'green', lost: 'red',
+  hot: 'red', warm: 'amber', cold: 'blue',
   draft: '', sent: 'blue', accepted: 'green', declined: 'red', expired: 'amber', confirmed: 'violet', invoiced: 'green', cancelled: 'red',
   unpaid: 'amber', partial: 'violet', paid: 'green', overdue: 'red',
   todo: '', in_progress: 'blue', review: 'violet', done: 'green',
@@ -63,7 +64,7 @@ const STATUS_TONES = {
   low: '', medium: 'blue', high: 'amber', urgent: 'red',
 };
 export const STATUS_LABELS = {
-  in_progress: 'In progress', on_hold: 'On hold', todo: 'To do', sale_order: 'Sale order', partial: 'Partly paid',
+  in_progress: 'In progress', new: 'New enquiry', discovery: 'Discovery call', proposal: 'Proposal sent', concept: 'Concept & design', negotiation: 'Negotiation', on_hold: 'On hold', todo: 'To do', sale_order: 'Sale order', partial: 'Partly paid',
 };
 export const label = (s) => STATUS_LABELS[s] || (s ? s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, ' ') : '');
 export function StatusBadge({ status }) {

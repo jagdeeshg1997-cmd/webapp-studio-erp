@@ -8,12 +8,14 @@ import { loadDemo, clearDemo, demoCounts } from './demo.js';
 import { seedRealData } from './realdata.js';
 import { registerSending } from './sending.js';
 import { registerBackup, runBackup } from './backup.js';
+import { registerCrm, syncSheet, LEAD_STAGES } from './crm.js';
 
 const app = new Hono();
 const COOKIE = 'ws_session';
 const SESSION_DAYS = 30;
 const STAFF = ['admin', 'staff'];
 const BACKUP_CRON = '30 20 * * *';
+const SHEET_CRON = '15 * * * *';
 const ACTIVE_PROJECT = "('planning','active','on_hold')";
 
 class HttpError extends Error {
@@ -34,7 +36,8 @@ app.onError((err, c) => {
 // ---------------------------------------------------------------- request guards
 app.use('/api/*', async (c, next) => {
   // Block cross-site writes (CSRF): a browser always sends Origin on POST/PUT/DELETE.
-  if (!['GET', 'HEAD', 'OPTIONS'].includes(c.req.method)) {
+  // /api/public/* is the lead capture endpoint for websites and the lead API; it does its own origin / key checks.
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(c.req.method) && !c.req.path.startsWith('/api/public/')) {
     const origin = c.req.header('origin');
     const host = new URL(c.req.url).host;
     let originHost = null;
@@ -280,9 +283,15 @@ const RESOURCES = {
   },
   leads: {
     alias: 'l',
-    cols: ['name', 'company', 'phone', 'email', 'city', 'source_id', 'service_interest', 'status', 'value', 'follow_up_date', 'owner_id', 'client_id', 'notes', 'extra'],
+    cols: ['name', 'company', 'phone', 'email', 'city', 'source_id', 'service_interest', 'status', 'value', 'follow_up_date', 'follow_up_time', 'priority', 'lost_reason', 'owner_id', 'client_id', 'notes', 'extra'],
     required: ['name'],
     touch: true,
+    before: (row, old) => {
+      if (row.status !== undefined && !LEAD_STAGES.includes(row.status)) row.status = old?.status || 'new';
+      if (row.priority !== undefined && !['hot', 'warm', 'cold'].includes(row.priority)) row.priority = 'warm';
+      if (row.status && (!old || row.status !== old.status)) row.stage_changed_at = new Date().toISOString().replace('T', ' ').slice(0, 19);
+      if (row.status && row.status !== 'lost') row.lost_reason = null;
+    },
     list: `SELECT l.*, cat.name source_name, cat.color source_color, u.name owner_name
            FROM leads l LEFT JOIN categories cat ON cat.id = l.source_id LEFT JOIN users u ON u.id = l.owner_id`,
     order: 'l.updated_at DESC',
@@ -449,8 +458,14 @@ app.post('/api/leads/:id/convert', staffOnly, async (c) => {
       lead.company || lead.name, lead.company ? lead.name : null, lead.phone, lead.email, lead.city, lead.is_demo);
     clientId = r.meta.last_row_id;
   }
-  await run(db, "UPDATE leads SET client_id = ?, status = 'won', updated_at = datetime('now') WHERE id = ?", clientId, lead.id);
-  await run(db, "INSERT INTO lead_activities (lead_id, kind, body, user_id, is_demo) VALUES (?, 'status', 'Converted to client', ?, ?)", lead.id, c.get('user').id, lead.is_demo);
+  // { won: true } converts the lead (stage Won). Without it the client record is only linked, e.g. before sending a quotation,
+  // and the lead keeps its stage so the quotation can move it to Proposal sent.
+  const body = await c.req.json().catch(() => ({}));
+  const won = body?.won === true;
+  if (won) await run(db, "UPDATE leads SET client_id = ?, status = 'won', stage_changed_at = CASE WHEN status != 'won' THEN datetime('now') ELSE stage_changed_at END, updated_at = datetime('now') WHERE id = ?", clientId, lead.id);
+  else await run(db, "UPDATE leads SET client_id = ?, updated_at = datetime('now') WHERE id = ?", clientId, lead.id);
+  await run(db, "INSERT INTO lead_activities (lead_id, kind, body, user_id, is_demo) VALUES (?, 'status', ?, ?, ?)", lead.id,
+    won ? 'Converted to client (Won)' : 'Client record created', c.get('user').id, lead.is_demo);
   return c.json({ client_id: clientId });
 });
 
@@ -540,7 +555,7 @@ async function insertDoc(db, type, b, userId, extra = {}) {
 
 // Keeps the leads pipeline in step with documents: a quotation moves the client's open lead to Proposal,
 // a sale order or invoice marks it Won. A client with no lead gets one, so every deal shows in the funnel.
-const STAGE_ORDER = ['new', 'contacted', 'qualified', 'proposal', 'won'];
+const STAGE_ORDER = LEAD_STAGES;
 async function syncLead(db, docId, userId) {
   const d = await first(db, 'SELECT d.id, d.type, d.number, d.total, d.client_id, d.is_demo, c.name client_name, c.contact_person, c.phone, c.email, c.city FROM documents d JOIN clients c ON c.id = d.client_id WHERE d.id = ?', docId);
   if (!d) return;
@@ -550,16 +565,16 @@ async function syncLead(db, docId, userId) {
   let leadId;
   if (open) {
     leadId = open.id;
-    const status = won ? 'won' : (STAGE_ORDER.indexOf(open.status) < 3 ? 'proposal' : open.status);
+    const status = won ? 'won' : (STAGE_ORDER.indexOf(open.status) < STAGE_ORDER.indexOf('proposal') ? 'proposal' : open.status);
     const value = won || !open.value ? d.total : open.value;
     if (status === open.status && value === open.value) return;
-    await run(db, 'UPDATE leads SET status = ?, value = ?, updated_at = ? WHERE id = ?', status, value, now, open.id);
+    await run(db, 'UPDATE leads SET status = ?, value = ?, updated_at = ?, stage_changed_at = CASE WHEN status != ? THEN ? ELSE stage_changed_at END WHERE id = ?', status, value, now, status, now, open.id);
   } else {
     const any = await first(db, 'SELECT id FROM leads WHERE client_id = ? LIMIT 1', d.client_id);
     if (any && won) return; // already won (or lost) earlier: nothing to move
     if (any && !won) return;
-    const r = await run(db, `INSERT INTO leads (name, company, phone, email, city, status, value, client_id, owner_id, notes, is_demo)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, d.contact_person || d.client_name, d.contact_person ? d.client_name : null,
+    const r = await run(db, `INSERT INTO leads (name, company, phone, email, city, status, value, client_id, owner_id, notes, is_demo, stage_changed_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`, d.contact_person || d.client_name, d.contact_person ? d.client_name : null,
       d.phone, d.email, d.city, won ? 'won' : 'proposal', d.total, d.client_id, userId, `Added from ${d.number}.`, d.is_demo);
     leadId = r.meta.last_row_id;
   }
@@ -829,6 +844,7 @@ app.get('/api/public/receipts/:token', async (c) => {
 
 registerSending(app, { staffOnly, fail });
 registerBackup(app, { adminOnly, fail });
+registerCrm(app, { staffOnly, adminOnly, fail });
 
 app.all('/api/*', (c) => c.json({ error: 'Not found.' }, 404));
 
@@ -836,6 +852,13 @@ export default {
   fetch: app.fetch,
   // Optional daily job (see wrangler.jsonc "triggers"): drafts invoices for subscriptions that are due.
   async scheduled(event, env) {
+    // Every hour: pull new rows from the linked Google lead sheet.
+    if (event.cron === SHEET_CRON) {
+      const s = await getSettings(env.DB);
+      if (s.crm.sheet_url && s.crm.sheet_auto) await syncSheet(env.DB).catch((e) => console.error('Sheet sync failed:', e.message));
+      await run(env.DB, "DELETE FROM capture_hits WHERE at < datetime('now', '-1 day')");
+      return;
+    }
     // 2:00 AM IST: automatic Google Drive backup, every day, whenever Drive is connected. No switch to remember.
     if (event.cron === BACKUP_CRON) {
       const st = await first(env.DB, 'SELECT refresh_token FROM backup_state WHERE id = 1');

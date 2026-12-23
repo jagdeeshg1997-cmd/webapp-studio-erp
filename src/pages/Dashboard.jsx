@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { stageOf } from '../lib/crm.js';
 import { Wallet, TrendingUp, Repeat, AlertTriangle, ArrowRight, Phone, Users, ListChecks, FileText } from 'lucide-react';
 import { useApp, useFetch, go } from '../lib/store.jsx';
 import { api } from '../lib/api.js';
@@ -59,7 +60,7 @@ function CashChart({ months }) {
   );
 }
 
-const FUNNEL = ['new', 'contacted', 'qualified', 'proposal', 'won'];
+const FUNNEL = ['new', 'contacted', 'discovery', 'qualified', 'demo', 'proposal', 'concept', 'negotiation', 'won'];
 
 export default function Dashboard() {
   const { user } = useApp();
@@ -121,14 +122,14 @@ export default function Dashboard() {
           actions={<div className="chart-legend"><span><i style={{ background: INCOME }} />Money in</span><span><i style={{ background: OUTFLOW }} />Money out</span></div>}>
           <CashChart months={d.months} />
         </Card>
-        <Card title="Lead funnel" sub="Enquiries by stage" actions={<Button size="sm" variant="ghost" onClick={() => go('/leads')}>Open <ArrowRight size={14} /></Button>}>
-          <div className="stack" style={{ gap: 12 }}>
+        <Card title="Lead pipeline" sub="Leads at each stage" actions={<Button size="sm" variant="ghost" onClick={() => go('/leads')}>Open <ArrowRight size={14} /></Button>}>
+          <div className="stack" style={{ gap: 9 }}>
             {FUNNEL.map((s) => {
               const f = d.lead_funnel.find((x) => x.status === s) || { n: 0, v: 0 };
               return (
                 <div key={s}>
-                  <div className="row between small"><span style={{ textTransform: 'capitalize', fontWeight: 500 }}>{s}</span><span className="muted">{f.n} · {compact(f.v)}</span></div>
-                  <div className="bar mt8" style={{ height: 8 }}><i style={{ width: `${(f.n / funnelMax) * 100}%`, background: s === 'won' ? '#16A34A' : '#2F80ED' }} /></div>
+                  <div className="row between small"><span style={{ fontWeight: 500 }}>{stageOf(s).name}</span><span className="muted">{f.n} · {compact(f.v)}</span></div>
+                  <div className="bar mt8" style={{ height: 8 }}><i style={{ width: `${(f.n / funnelMax) * 100}%`, background: stageOf(s).color }} /></div>
                 </div>
               );
             })}

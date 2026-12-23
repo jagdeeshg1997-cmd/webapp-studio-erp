@@ -23,6 +23,17 @@ export const DEFAULT_SETTINGS = {
   },
   automation: { auto_draft_subscriptions: false },
   backup: { keep: 30 },
+  crm: {
+    // Websites allowed to send enquiries straight into the ERP (one per line or comma separated).
+    website_origins: 'https://webappstudio.in, https://www.webappstudio.in',
+    // Who new website / sheet / API leads go to: '' (nobody), 'round_robin', or a user id.
+    assign: 'round_robin',
+    assign_pool: [],
+    // A Google Sheet shared as "Anyone with the link can view". New rows are pulled in every hour.
+    sheet_url: '',
+    sheet_auto: true,
+    call_script: 'Hello, am I speaking with {name}? This is {me} from Webapp Studio, Hosur.\n\nYou had enquired about {interest}. Is this a good time to talk for two minutes?\n\n1. What does your business do today, and how do you manage it now?\n2. What is the biggest problem you want the website or app to solve?\n3. Who will use it, and roughly when do you want to go live?\n4. Do you have a budget range in mind?\n\nNext step: book a 30-minute discovery call or a demo, and confirm their WhatsApp number to send our profile.',
+  },
   portal: { enabled: true, show_tasks: true, show_documents: true },
   email: { from_name: 'Webapp Studio', from_address: 'billing@webappstudio.in', reply_to: 'jagi@webappstudio.in' },
   share: {

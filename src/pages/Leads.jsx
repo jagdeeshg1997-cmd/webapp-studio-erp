@@ -1,12 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Plus, LayoutGrid, List, Phone, Calendar, MessageCircle, Mail, UserCheck, FileText, Pencil, StickyNote, PhoneCall, Search } from 'lucide-react';
-import { useApp, useFetch, go } from '../lib/store.jsx';
+import { Plus, LayoutGrid, List, Users, BarChart3, Search, Upload, UserPlus, Hand } from 'lucide-react';
+import { useApp, useFetch } from '../lib/store.jsx';
 import { api } from '../lib/api.js';
-import { money, shortDate, relDays, todayISO, cleanPhone, compact } from '../lib/format.js';
-import { Button, Badge, StatusBadge, Segmented, Loading, Empty, Drawer, Card, label, useUi, Avatar } from '../components/ui.jsx';
-import { FormDrawer, CustomFieldValues } from '../components/FormDrawer.jsx';
+import { money, shortDate, todayISO, compact, initials } from '../lib/format.js';
+import { Button, Segmented, Loading, Empty, Card, useUi, label } from '../components/ui.jsx';
+import { FormDrawer } from '../components/FormDrawer.jsx';
+import { LeadCard, LeadDetail, LostModal, StageBadge, PriorityDot, OwnerChip, followLabel } from '../components/Crm.jsx';
+import LeadImport from '../components/LeadImport.jsx';
+import { useDnd } from '../lib/dnd.js';
+import { STAGES, STAGE_IDS, isOpen, PRIORITIES, outcomeName, CHANNELS } from '../lib/crm.js';
 
-export const LEAD_STATUSES = ['new', 'contacted', 'qualified', 'proposal', 'won', 'lost'];
+export const LEAD_STATUSES = STAGE_IDS;
 
 export const leadSchema = [
   { name: 'name', label: 'Contact name', required: true },
@@ -16,209 +20,272 @@ export const leadSchema = [
   { name: 'city', label: 'City' },
   { name: 'source_id', label: 'Source', type: 'category', module: 'lead_source', empty: 'Unknown' },
   { name: 'service_interest', label: 'Interested in', full: true, placeholder: 'e.g. Website + GMB setup' },
-  { name: 'status', label: 'Stage', type: 'select', required: true, options: LEAD_STATUSES.map((s) => ({ value: s, label: label(s) })) },
+  { name: 'status', label: 'Stage', type: 'select', required: true, options: STAGES.map((s) => ({ value: s.id, label: s.name })) },
+  { name: 'priority', label: 'Temperature', type: 'select', options: PRIORITIES.map((p) => ({ value: p.id, label: p.name })) },
   { name: 'value', label: 'Expected value (₹)', type: 'number' },
   { name: 'follow_up_date', label: 'Next follow-up', type: 'date' },
-  { name: 'owner_id', label: 'Owner', type: 'user' },
+  { name: 'owner_id', label: 'Follow-up by', type: 'user' },
   { name: 'notes', label: 'Notes', type: 'textarea', full: true },
 ];
 
-function LeadCard({ lead, onOpen, onDragStart }) {
-  const late = lead.follow_up_date && lead.follow_up_date < todayISO() && !['won', 'lost'].includes(lead.status);
+const CLOSED_LIMIT = 15;
+
+export default function Leads({ query }) {
+  const { data, reload } = useFetch('/leads');
+  const { user, lookups } = useApp();
+  const { toast } = useUi();
+  const [view, setView] = useState(() => localStorage.getItem('ws.leads.view2') || 'board');
+  const [q, setQ] = useState('');
+  const [owner, setOwner] = useState(() => localStorage.getItem('ws.leads.owner') || (user.role === 'admin' ? 'all' : 'me'));
+  const [prio, setPrio] = useState('');
+  const [editing, setEditing] = useState(query.new ? {} : null);
+  const [openId, setOpenId] = useState(query.open ? Number(query.open) : null);
+  const [losing, setLosing] = useState(null);
+  const [importing, setImporting] = useState(!!query.import);
+  const [rows, setRows] = useState(null);
+  const [showClosed, setShowClosed] = useState({});
+  useEffect(() => localStorage.setItem('ws.leads.view2', view), [view]);
+  useEffect(() => localStorage.setItem('ws.leads.owner', owner), [owner]);
+  useEffect(() => { if (data) setRows(data); }, [data]);
+  const team = lookups?.users || [];
+
+  const leads = useMemo(() => {
+    const s = q.toLowerCase();
+    return (rows || []).filter((l) => (!s || `${l.name} ${l.company || ''} ${l.phone || ''} ${l.email || ''} ${l.service_interest || ''} ${l.city || ''}`.toLowerCase().includes(s))
+      && (owner === 'all' || (owner === 'me' && l.owner_id === user.id) || (owner === 'none' && !l.owner_id) || String(l.owner_id) === owner)
+      && (!prio || l.priority === prio));
+  }, [rows, q, owner, prio, user.id]);
+
+  const patch = (id, p) => setRows((rs) => rs.map((l) => (l.id === id ? { ...l, ...p } : l)));
+  const drag = useDnd(async (lead, key) => {
+    const [kind, val] = key.split(':');
+    const who = lead.company || lead.name;
+    try {
+      if (kind === 'stage') {
+        if (lead.status === val) return;
+        if (val === 'lost') return setLosing(lead);
+        patch(lead.id, { status: val });
+        await api.post(`/leads/${lead.id}/stage`, { status: val });
+        toast(`${who} → ${STAGES.find((s) => s.id === val).name}`);
+      } else if (kind === 'owner') {
+        const id = val === 'none' ? null : Number(val);
+        if ((lead.owner_id || null) === id) return;
+        const u = team.find((t) => t.id === id);
+        patch(lead.id, { owner_id: id, owner_name: u?.name || null });
+        await api.post(`/leads/${lead.id}/assign`, { owner_id: id });
+        toast(u ? `${who} handed to ${u.name} for follow-up` : `${who} unassigned`);
+      }
+    } catch (e) { toast(e.message, 'error'); }
+    reload();
+  });
+
+  if (!rows) return <Loading />;
+  const openLead = rows.find((l) => l.id === openId);
+  const openCount = rows.filter(isOpen).length;
+  const dueCount = rows.filter((l) => isOpen(l) && l.follow_up_date && l.follow_up_date <= todayISO()).length;
+
   return (
-    <div className="kcard" draggable onDragStart={(e) => onDragStart(e, lead)} onDragEnd={(e) => e.currentTarget.classList.remove('dragging')} onClick={() => onOpen(lead)}>
-      <h4 className="ellipsis">{lead.company || lead.name}</h4>
-      <div className="small muted ellipsis">{lead.company ? lead.name : lead.city}</div>
-      {lead.service_interest && <div className="small mt8" style={{ color: 'var(--ink)' }}>{lead.service_interest}</div>}
-      <div className="meta">
-        {lead.value > 0 && <span className="strong" style={{ fontSize: 12.5 }}>{money(lead.value)}</span>}
-        {lead.source_name && <span className="chip"><i style={{ background: lead.source_color }} />{lead.source_name}</span>}
-        {lead.follow_up_date && !['won', 'lost'].includes(lead.status) && (
-          <span className={late ? 'overdue' : ''} style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}><Calendar />{relDays(lead.follow_up_date)}</span>
-        )}
+    <>
+      <div className="page-head">
+        <div><h1>Leads & CRM</h1><p>{openCount} open · {dueCount} due for follow-up · drag a card to change its stage or hand it to a team member</p></div>
+        <div className="page-actions">
+          <Button icon={Upload} onClick={() => setImporting(true)}>Import</Button>
+          <Button variant="primary" icon={Plus} onClick={() => setEditing({})}>Add enquiry</Button>
+        </div>
+      </div>
+
+      <div className="crm-toolbar">
+        <div className="search"><Search /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, phone, need…" /></div>
+        <select className="select" value={owner} onChange={(e) => setOwner(e.target.value)} aria-label="Whose leads">
+          <option value="all">Everyone's leads</option>
+          <option value="me">My leads</option>
+          <option value="none">Not assigned</option>
+          {team.filter((u) => u.id !== user.id).map((u) => <option key={u.id} value={String(u.id)}>{u.name}</option>)}
+        </select>
+        <select className="select" value={prio} onChange={(e) => setPrio(e.target.value)} aria-label="Temperature">
+          <option value="">All temperatures</option>
+          {PRIORITIES.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select>
+        <Segmented value={view} onChange={setView} items={[
+          { value: 'board', label: 'Pipeline', icon: LayoutGrid }, { value: 'team', label: 'Team', icon: Users },
+          { value: 'list', label: 'List', icon: List }, { value: 'report', label: 'Report', icon: BarChart3 }]} />
+      </div>
+
+      {view === 'board' && (
+        <>
+          <TeamStrip team={team} leads={rows} />
+          <div className="kanban crm-board" data-dnd-scope>
+            {STAGES.map((s) => {
+              let col = leads.filter((l) => l.status === s.id);
+              const closed = s.id === 'won' || s.id === 'lost';
+              const total = col.length;
+              const sum = col.reduce((a, l) => a + (l.value || 0), 0);
+              if (closed && !showClosed[s.id]) col = col.slice(0, CLOSED_LIMIT);
+              return (
+                <div key={s.id} className="kcol" data-drop={`stage:${s.id}`} style={{ '--c': s.color }}>
+                  <div className="kcol-head" title={s.hint}><span className="kdot" />{s.name}<span className="n">{total}</span><span className="sum">{compact(sum)}</span></div>
+                  <div className="kcards">
+                    {col.map((l) => <LeadCard key={l.id} lead={l} onOpen={(x) => setOpenId(x.id)} drag={drag} />)}
+                    {closed && total > CLOSED_LIMIT && !showClosed[s.id] && <Button variant="ghost" size="sm" onClick={() => setShowClosed({ ...showClosed, [s.id]: true })}>Show all {total}</Button>}
+                    {s.id === 'new' && <Button variant="ghost" size="sm" icon={Plus} onClick={() => setEditing({ status: 'new' })}>Add</Button>}
+                    {total === 0 && s.id !== 'new' && <div className="kempty">Drop here</div>}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <p className="tiny muted mt8 touch-hint"><Hand size={12} /> On a phone, press and hold a card, then drag it.</p>
+        </>
+      )}
+
+      {view === 'team' && <TeamBoard team={team} leads={leads.filter(isOpen)} drag={drag} onOpen={(x) => setOpenId(x.id)} />}
+
+      {view === 'list' && (
+        <Card pad={false}>
+          <div className="table-wrap">
+            <table className="tbl">
+              <thead><tr><th>Lead</th><th>Stage</th><th>Follow-up by</th><th>Next follow-up</th><th>Last call</th><th>Came from</th><th className="num">Value</th></tr></thead>
+              <tbody>
+                {leads.map((l) => {
+                  const f = followLabel(l);
+                  return (
+                    <tr key={l.id} className="click" onClick={() => setOpenId(l.id)}>
+                      <td><div className="cell-title row" style={{ gap: 6 }}>{l.company || l.name}{l.priority === 'hot' && <PriorityDot p="hot" />}</div><div className="cell-sub">{l.company ? l.name : ''} {l.phone}</div></td>
+                      <td><StageBadge status={l.status} />{l.status === 'lost' && l.lost_reason && <div className="cell-sub">{l.lost_reason}</div>}</td>
+                      <td className="small">{l.owner_name || <span className="muted">Not assigned</span>}</td>
+                      <td className={`small ${f?.late ? 'overdue' : 'muted'}`}>{f ? `${shortDate(l.follow_up_date)} · ${f.text}` : '—'}</td>
+                      <td className="small muted">{l.last_call_outcome ? `${outcomeName(l.last_call_outcome)} (${l.call_attempts})` : '—'}</td>
+                      <td className="small">{l.source_name || CHANNELS[l.channel]}</td>
+                      <td className="num">{money(l.value)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            {leads.length === 0 && <Empty title="No leads here">Add an enquiry, import a sheet, or change the filters.</Empty>}
+          </div>
+        </Card>
+      )}
+
+      {view === 'report' && <Report leads={rows} />}
+
+      {editing && (
+        <FormDrawer title={editing.id ? 'Edit enquiry' : 'New enquiry'} resource="leads" module="leads" schema={leadSchema}
+          initial={{ status: 'new', priority: 'warm', follow_up_date: todayISO(), owner_id: editing.id ? undefined : user.id, ...editing }}
+          onClose={() => setEditing(null)} onSaved={() => reload()} />
+      )}
+      {openLead && !editing && (
+        <LeadDetail lead={openLead} onClose={() => setOpenId(null)} onEdit={() => setEditing(openLead)} onChanged={reload} />
+      )}
+      {losing && <LostModal lead={losing} onClose={() => setLosing(null)} onDone={() => { setLosing(null); reload(); }} />}
+      {importing && <LeadImport onClose={() => setImporting(false)} onDone={reload} />}
+    </>
+  );
+}
+
+/** Drop a pipeline card on a person to hand them the follow-up. */
+function TeamStrip({ team, leads }) {
+  const open = leads.filter(isOpen);
+  return (
+    <div className="team-strip-wrap">
+      <div className="tiny muted mb8">Hand over for follow-up: drop a card on a team member</div>
+      <div className="team-strip">
+        {[{ id: 'none', name: 'Not assigned' }, ...team].map((u) => {
+          const mine = open.filter((l) => (u.id === 'none' ? !l.owner_id : l.owner_id === u.id));
+          const due = mine.filter((l) => l.follow_up_date && l.follow_up_date <= todayISO()).length;
+          return (
+            <div key={u.id} className="team-drop" data-drop={`owner:${u.id}`}>
+              {u.id === 'none' ? <span className="owner-chip none"><UserPlus size={13} /></span> : <span className="owner-chip">{initials(u.name)}</span>}
+              <div style={{ minWidth: 0 }}><div className="small strong ellipsis">{u.name}</div><div className="tiny muted">{mine.length} open{due ? ` · ${due} due` : ''}</div></div>
+            </div>
+          );
+        })}
       </div>
     </div>
   );
 }
 
-export default function Leads({ query }) {
-  const { data, setData, reload } = useFetch('/leads');
-  const { toast } = useUi();
-  const [view, setView] = useState(() => localStorage.getItem('ws.leads.view') || 'board');
-  const [q, setQ] = useState('');
-  const [editing, setEditing] = useState(query.new ? {} : null);
-  const [openId, setOpenId] = useState(query.open ? Number(query.open) : null);
-  const [over, setOver] = useState(null);
-  useEffect(() => localStorage.setItem('ws.leads.view', view), [view]);
-
-  const leads = useMemo(() => {
-    const s = q.toLowerCase();
-    return (data || []).filter((l) => !s || `${l.name} ${l.company || ''} ${l.phone || ''} ${l.service_interest || ''}`.toLowerCase().includes(s));
-  }, [data, q]);
-  if (!data) return <Loading />;
-
-  const onDragStart = (e, lead) => { e.dataTransfer.setData('text/plain', String(lead.id)); e.currentTarget.classList.add('dragging'); };
-  const onDrop = async (e, status) => {
-    e.preventDefault();
-    setOver(null);
-    const id = Number(e.dataTransfer.getData('text/plain'));
-    const lead = data.find((l) => l.id === id);
-    if (!lead || lead.status === status) return;
-    setData(data.map((l) => (l.id === id ? { ...l, status } : l)));
-    try {
-      await api.put(`/leads/${id}`, { status });
-      await api.post(`/leads/${id}/activities`, { kind: 'status', body: `Moved to ${label(status)}` });
-      toast(`${lead.company || lead.name} moved to ${label(status)}`);
-    } catch (err) { toast(err.message, 'error'); reload(); }
-  };
-  const openLead = data.find((l) => l.id === openId);
-
+/** Columns per person: drag between people to reassign. Each lead keeps its stage. */
+function TeamBoard({ team, leads, drag, onOpen }) {
+  const cols = [{ id: 'none', name: 'Not assigned' }, ...team];
   return (
-    <>
-      <div className="page-head">
-        <div><h1>Leads & Enquiries</h1><p>{data.filter((l) => !['won', 'lost'].includes(l.status)).length} open · drag cards between stages</p></div>
-        <div className="page-actions">
-          <Segmented value={view} onChange={setView} items={[{ value: 'board', label: 'Board', icon: LayoutGrid }, { value: 'list', label: 'List', icon: List }]} />
-          <Button variant="primary" icon={Plus} onClick={() => setEditing({})}>Add enquiry</Button>
-        </div>
-      </div>
-      <div className="search mb16" style={{ maxWidth: 360 }}>
-        <Search /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter leads…" />
-      </div>
+    <div className="kanban crm-board" data-dnd-scope>
+      {cols.map((u) => {
+        const col = leads.filter((l) => (u.id === 'none' ? !l.owner_id : l.owner_id === u.id))
+          .sort((a, b) => (a.follow_up_date || '9') < (b.follow_up_date || '9') ? -1 : 1);
+        const due = col.filter((l) => l.follow_up_date && l.follow_up_date <= todayISO()).length;
+        return (
+          <div key={u.id} className="kcol" data-drop={`owner:${u.id}`} style={{ '--c': u.id === 'none' ? '#94A3B8' : '#2F80ED' }}>
+            <div className="kcol-head"><OwnerChip name={u.id === 'none' ? null : u.name} /><span className="ellipsis">{u.name}</span><span className="n">{col.length}</span>{due > 0 && <span className="sum overdue">{due} due</span>}</div>
+            <div className="kcards">
+              {col.map((l) => <LeadCard key={l.id} lead={l} onOpen={onOpen} drag={drag} showStage />)}
+              {col.length === 0 && <div className="kempty">Drop a lead here to assign it</div>}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
 
-      {view === 'board' ? (
-        <div className="kanban">
-          {LEAD_STATUSES.map((s) => {
-            const col = leads.filter((l) => l.status === s);
+function Report({ leads }) {
+  const { data: st } = useFetch('/crm/stats');
+  const counts = Object.fromEntries(STAGES.map((s) => [s.id, leads.filter((l) => l.status === s.id)]));
+  // Leads that reached a stage = leads now at that stage or any later one (lost leads are counted at the stage they were lost from only when known; here they count as reaching "New").
+  const order = STAGE_IDS.filter((s) => s !== 'lost');
+  const reached = order.map((s, i) => ({ s, n: order.slice(i).reduce((a, k) => a + counts[k].length, 0) + (i === 0 ? counts.lost.length : 0) }));
+  const won = counts.won.length, lost = counts.lost.length;
+  const winRate = won + lost ? Math.round((won / (won + lost)) * 100) : null;
+  const max = Math.max(1, reached[0].n);
+  return (
+    <div className="grid g2 crm-report">
+      <Card title="Conversion funnel" sub="How many leads reached each stage">
+        <div className="stack" style={{ gap: 10 }}>
+          {reached.map(({ s, n }) => {
+            const st0 = STAGES.find((x) => x.id === s);
             return (
-              <div key={s} className={`kcol ${over === s ? 'over' : ''}`} onDragOver={(e) => { e.preventDefault(); setOver(s); }} onDragLeave={() => setOver(null)} onDrop={(e) => onDrop(e, s)}>
-                <div className="kcol-head"><StatusBadge status={s} /><span className="n">{col.length}</span><span className="sum">{compact(col.reduce((a, l) => a + l.value, 0))}</span></div>
-                <div className="kcards">
-                  {col.map((l) => <LeadCard key={l.id} lead={l} onOpen={(x) => setOpenId(x.id)} onDragStart={onDragStart} />)}
-                  {s === 'new' && <Button variant="ghost" size="sm" icon={Plus} onClick={() => setEditing({ status: 'new' })}>Add</Button>}
-                </div>
+              <div key={s}>
+                <div className="row small"><span className="grow">{st0.name}</span><span className="strong">{n}</span><span className="muted" style={{ width: 48, textAlign: 'right' }}>{Math.round((n / max) * 100)}%</span></div>
+                <div className="bar mt8" style={{ height: 8 }}><i style={{ width: `${(n / max) * 100}%`, background: st0.color }} /></div>
               </div>
             );
           })}
         </div>
-      ) : (
-        <Card pad={false}>
-          <div className="table-wrap">
-            <table className="tbl">
-              <thead><tr><th>Lead</th><th>Interested in</th><th>Source</th><th>Stage</th><th>Follow-up</th><th className="num">Value</th></tr></thead>
-              <tbody>
-                {leads.map((l) => (
-                  <tr key={l.id} className="click" onClick={() => setOpenId(l.id)}>
-                    <td><div className="cell-title">{l.company || l.name}</div><div className="cell-sub">{l.company ? l.name : ''} {l.phone}</div></td>
-                    <td className="small">{l.service_interest}</td>
-                    <td>{l.source_name && <span className="chip"><i style={{ background: l.source_color }} />{l.source_name}</span>}</td>
-                    <td><StatusBadge status={l.status} /></td>
-                    <td className={`small ${l.follow_up_date < todayISO() && !['won', 'lost'].includes(l.status) ? 'overdue' : 'muted'}`}>{shortDate(l.follow_up_date)}</td>
-                    <td className="num">{money(l.value)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {leads.length === 0 && <Empty title="No leads yet">Add your first enquiry to start tracking it.</Empty>}
-          </div>
-        </Card>
-      )}
-
-      {editing && (
-        <FormDrawer title={editing.id ? 'Edit enquiry' : 'New enquiry'} resource="leads" module="leads" schema={leadSchema}
-          initial={{ status: 'new', follow_up_date: todayISO(), ...editing }} onClose={() => setEditing(null)} onSaved={() => reload()} />
-      )}
-      {openLead && !editing && (
-        <LeadDetail lead={openLead} onClose={() => setOpenId(null)} onEdit={() => setEditing(openLead)} onChanged={reload} />
-      )}
-    </>
-  );
-}
-
-function LeadDetail({ lead, onClose, onEdit, onChanged }) {
-  const { toast } = useUi();
-  const { refresh } = useApp();
-  const { data: acts, reload } = useFetch(`/leads/${lead.id}/activities`);
-  const [note, setNote] = useState('');
-  const [kind, setKind] = useState('note');
-  const add = async () => {
-    if (!note.trim()) return;
-    await api.post(`/leads/${lead.id}/activities`, { kind, body: note });
-    setNote('');
-    reload();
-    onChanged();
-  };
-  const convert = async () => {
-    const r = await api.post(`/leads/${lead.id}/convert`);
-    toast('Converted to client');
-    await refresh();
-    onChanged();
-    return r.client_id;
-  };
-  const quote = async () => {
-    const clientId = lead.client_id || (await convert());
-    go(`/doc/new?type=quotation&client=${clientId}&lead=${lead.id}`);
-  };
-  const setStatus = async (status) => {
-    await api.put(`/leads/${lead.id}`, { status });
-    await api.post(`/leads/${lead.id}/activities`, { kind: 'status', body: `Moved to ${label(status)}` });
-    reload(); onChanged();
-  };
-  const ICONS = { note: StickyNote, call: PhoneCall, status: UserCheck, meeting: Calendar };
-
-  return (
-    <Drawer title={lead.company || lead.name} sub={lead.company ? lead.name : lead.city} onClose={onClose} wide
-      footer={<>
-        <Button icon={Pencil} className="left" onClick={onEdit}>Edit</Button>
-        {!lead.client_id && <Button icon={UserCheck} onClick={convert}>Convert to client</Button>}
-        {lead.client_id && <Button icon={UserCheck} onClick={() => go(`/clients/${lead.client_id}`)}>Open client</Button>}
-        <Button variant="primary" icon={FileText} onClick={quote}>Create quotation</Button>
-      </>}>
-      <div className="stack">
-        <div className="row wrap">
-          {lead.phone && <a className="btn sm" href={`tel:${lead.phone}`}><Phone />Call</a>}
-          {lead.phone && <a className="btn sm wa" href={`https://wa.me/${cleanPhone(lead.phone)}`} target="_blank" rel="noreferrer"><MessageCircle />WhatsApp</a>}
-          {lead.email && <a className="btn sm" href={`mailto:${lead.email}`}><Mail />Email</a>}
-        </div>
-        <div>
-          <div className="small muted mb8">Stage</div>
-          <div className="tabs">
-            {LEAD_STATUSES.map((s) => <button key={s} className={`tab ${lead.status === s ? 'on' : ''}`} onClick={() => setStatus(s)}>{label(s)}</button>)}
-          </div>
-        </div>
+      </Card>
+      <Card title="Results">
         <div className="grid g2" style={{ gap: 10 }}>
-          {[['Interested in', lead.service_interest], ['Expected value', money(lead.value)], ['Source', lead.source_name], ['Next follow-up', lead.follow_up_date ? `${shortDate(lead.follow_up_date)} (${relDays(lead.follow_up_date)})` : '—'],
-            ['Phone', lead.phone], ['Email', lead.email], ['City', lead.city], ['Owner', lead.owner_name]].map(([k, v]) => (
-            <div key={k} className="card" style={{ padding: '10px 12px', boxShadow: 'none' }}><div className="tiny muted">{k}</div><div className="small" style={{ fontWeight: 500 }}>{v || '—'}</div></div>
+          {[['Win rate', winRate === null ? '—' : `${winRate}%`, `${won} won · ${lost} lost`],
+            ['Won value', money(counts.won.reduce((a, l) => a + l.value, 0)), 'all time'],
+            ['Open pipeline', money(leads.filter(isOpen).reduce((a, l) => a + l.value, 0)), `${leads.filter(isOpen).length} open leads`],
+            ['Average time to win', st?.avg_days_to_win != null ? `${st.avg_days_to_win} days` : '—', 'from enquiry to Won']].map(([k, v, s]) => (
+            <div key={k} className="card" style={{ padding: 12, boxShadow: 'none' }}><div className="tiny muted">{k}</div><div style={{ fontSize: 20, fontWeight: 700, color: 'var(--navy)' }}>{v}</div><div className="tiny muted">{s}</div></div>
           ))}
         </div>
-        <CustomFieldValues module="leads" extra={lead.extra} />
-        {lead.notes && <div className="alert info"><StickyNote />{lead.notes}</div>}
-        <div>
-          <h3 style={{ fontSize: 15 }} className="mb8">Activity</h3>
-          <div className="row" style={{ alignItems: 'flex-start' }}>
-            <select className="select" style={{ width: 120 }} value={kind} onChange={(e) => setKind(e.target.value)}>
-              <option value="note">Note</option><option value="call">Call</option><option value="meeting">Meeting</option>
-            </select>
-            <input className="input grow" value={note} onChange={(e) => setNote(e.target.value)} placeholder="What happened?" onKeyDown={(e) => e.key === 'Enter' && add()} />
-            <Button variant="primary" onClick={add}>Add</Button>
+        {st?.lost_reasons?.length > 0 && (
+          <div className="mt16"><div className="small strong mb8">Why leads were lost</div>
+            {st.lost_reasons.map((r) => <div key={r.reason} className="row small" style={{ padding: '3px 0' }}><span className="grow">{r.reason}</span><span className="strong">{r.n}</span></div>)}
           </div>
-          <div className="activity mt16">
-            {(acts || []).map((a) => {
-              const I = ICONS[a.kind] || StickyNote;
-              return (
-                <div key={a.id} className="act">
-                  <div className="row small" style={{ gap: 6 }}><I size={14} color="#2F80ED" /><span style={{ fontWeight: 500 }}>{a.body}</span></div>
-                  <div className="when">{a.user_name ? `${a.user_name} · ` : ''}{new Date(a.created_at.replace(' ', 'T') + 'Z').toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</div>
-                </div>
-              );
-            })}
-            {acts && acts.length === 0 && <div className="small muted">No activity yet.</div>}
-          </div>
-        </div>
-      </div>
-    </Drawer>
+        )}
+      </Card>
+      <Card title="By source" pad={false}>
+        <div className="table-wrap"><table className="tbl">
+          <thead><tr><th>Source</th><th className="num">Leads</th><th className="num">Won</th><th className="num">Win rate</th><th className="num">Won value</th></tr></thead>
+          <tbody>{(st?.by_source || []).map((r) => (
+            <tr key={r.source}><td>{r.source}</td><td className="num">{r.n}</td><td className="num">{r.won}</td>
+              <td className="num">{r.won + r.lost ? `${Math.round((r.won / (r.won + r.lost)) * 100)}%` : '—'}</td><td className="num">{money(r.won_value)}</td></tr>
+          ))}</tbody>
+        </table></div>
+      </Card>
+      <Card title="Team this month" pad={false}>
+        <div className="table-wrap"><table className="tbl">
+          <thead><tr><th>Person</th><th className="num">Open</th><th className="num">Due</th><th className="num">Calls</th><th className="num">Won</th><th className="num">Won value</th></tr></thead>
+          <tbody>{(st?.team || []).map((r) => (
+            <tr key={r.id}><td>{r.name}</td><td className="num">{r.open}</td><td className={`num ${r.due ? 'overdue' : ''}`}>{r.due}</td><td className="num">{r.calls_month}</td><td className="num">{r.won_month}</td><td className="num">{money(r.won_value)}</td></tr>
+          ))}</tbody>
+        </table></div>
+      </Card>
+    </div>
   );
 }
 
-export { Avatar, Badge };
+export { label };

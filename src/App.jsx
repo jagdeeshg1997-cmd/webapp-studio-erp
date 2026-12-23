@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   LayoutDashboard, Users, Building2, FileText, ClipboardCheck, Receipt, FolderKanban, ListChecks, ArrowDownLeft, ArrowUpRight,
-  Wallet, Repeat, Package, Settings as SettingsIcon, Search, Plus, Menu as MenuIcon, LogOut, KeyRound, ChevronDown,
+  Wallet, Repeat, Package, Settings as SettingsIcon, PhoneCall, Search, Plus, Menu as MenuIcon, LogOut, KeyRound, ChevronDown,
 } from 'lucide-react';
 import { api } from './lib/api.js';
 import { AppProvider, useApp, useRoute, go } from './lib/store.jsx';
@@ -9,6 +9,7 @@ import { UiProvider, Button, Menu, Avatar, Loading, Modal, Field, useUi } from '
 import { AuthScreen } from './pages/Auth.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 import Leads from './pages/Leads.jsx';
+import Calls from './pages/Calls.jsx';
 import { Clients, ClientDetail } from './pages/Clients.jsx';
 import { DocumentList, DocumentView } from './pages/Documents.jsx';
 import DocumentEditor from './pages/DocumentEditor.jsx';
@@ -25,7 +26,8 @@ import { PublicDocument, PublicReceipt } from './pages/Public.jsx';
 const NAV = [
   { group: 'Overview', items: [{ to: 'dashboard', label: 'Dashboard', icon: LayoutDashboard }] },
   { group: 'Sales', items: [
-    { to: 'leads', label: 'Leads & Enquiries', icon: Users },
+    { to: 'leads', label: 'Leads & CRM', icon: Users },
+    { to: 'calls', label: 'Tele-calling', icon: PhoneCall },
     { to: 'clients', label: 'Clients', icon: Building2 },
     { to: 'quotations', label: 'Quotations', icon: FileText },
     { to: 'sale-orders', label: 'Sale Orders', icon: ClipboardCheck },
@@ -161,6 +163,7 @@ function Page({ route }) {
     case undefined:
     case 'dashboard': return <Dashboard />;
     case 'leads': return <Leads query={route.query} />;
+    case 'calls': return <Calls />;
     case 'clients': return b ? <ClientDetail id={b} /> : <Clients query={route.query} />;
     case 'quotations': return <DocumentList type="quotation" />;
     case 'sale-orders': return <DocumentList type="sale_order" />;
