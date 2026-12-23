@@ -8,11 +8,12 @@ import { FormDrawer } from '../components/FormDrawer.jsx';
 import { LeadCard, LeadDetail, LostModal, StageBadge, PriorityDot, OwnerChip, followLabel } from '../components/Crm.jsx';
 import LeadImport from '../components/LeadImport.jsx';
 import { useDnd } from '../lib/dnd.js';
-import { STAGES, STAGE_IDS, isOpen, PRIORITIES, outcomeName, CHANNELS } from '../lib/crm.js';
+import { STAGES, STAGE_IDS, isOpen, boardStage, PRIORITIES, LEAD_TYPES, outcomeName, CHANNELS } from '../lib/crm.js';
 
-export const LEAD_STATUSES = STAGE_IDS;
+export const LEAD_STATUSES = STAGE_IDS.filter((s) => s !== 'prospect');
 
 export const leadSchema = [
+  { name: 'lead_type', label: 'Type', type: 'select', required: true, full: true, options: LEAD_TYPES.map((t) => ({ value: t.id, label: `${t.name}: ${t.hint.toLowerCase()}` })) },
   { name: 'name', label: 'Contact name', required: true },
   { name: 'company', label: 'Company / business' },
   { name: 'phone', label: 'Phone', type: 'tel' },
@@ -20,7 +21,7 @@ export const leadSchema = [
   { name: 'city', label: 'City' },
   { name: 'source_id', label: 'Source', type: 'category', module: 'lead_source', empty: 'Unknown' },
   { name: 'service_interest', label: 'Interested in', full: true, placeholder: 'e.g. Website + GMB setup' },
-  { name: 'status', label: 'Stage', type: 'select', required: true, options: STAGES.map((s) => ({ value: s.id, label: s.name })) },
+  { name: 'status', label: 'Stage', type: 'select', required: true, options: STAGES.filter((s) => s.id !== 'prospect').map((s) => ({ value: s.id, label: s.id === 'new' ? 'New (not contacted yet)' : s.name })) },
   { name: 'priority', label: 'Temperature', type: 'select', options: PRIORITIES.map((p) => ({ value: p.id, label: p.name })) },
   { name: 'value', label: 'Expected value (₹)', type: 'number' },
   { name: 'follow_up_date', label: 'Next follow-up', type: 'date' },
@@ -38,6 +39,7 @@ export default function Leads({ query }) {
   const [q, setQ] = useState('');
   const [owner, setOwner] = useState(() => localStorage.getItem('ws.leads.owner') || (user.role === 'admin' ? 'all' : 'me'));
   const [prio, setPrio] = useState('');
+  const [type, setType] = useState('');
   const [editing, setEditing] = useState(query.new ? {} : null);
   const [openId, setOpenId] = useState(query.open ? Number(query.open) : null);
   const [losing, setLosing] = useState(null);
@@ -53,8 +55,8 @@ export default function Leads({ query }) {
     const s = q.toLowerCase();
     return (rows || []).filter((l) => (!s || `${l.name} ${l.company || ''} ${l.phone || ''} ${l.email || ''} ${l.service_interest || ''} ${l.city || ''}`.toLowerCase().includes(s))
       && (owner === 'all' || (owner === 'me' && l.owner_id === user.id) || (owner === 'none' && !l.owner_id) || String(l.owner_id) === owner)
-      && (!prio || l.priority === prio));
-  }, [rows, q, owner, prio, user.id]);
+      && (!prio || l.priority === prio) && (!type || (l.lead_type || 'enquiry') === type));
+  }, [rows, q, owner, prio, type, user.id]);
 
   const patch = (id, p) => setRows((rs) => rs.map((l) => (l.id === id ? { ...l, ...p } : l)));
   const drag = useDnd(async (lead, key) => {
@@ -62,9 +64,9 @@ export default function Leads({ query }) {
     const who = lead.company || lead.name;
     try {
       if (kind === 'stage') {
-        if (lead.status === val) return;
+        if (boardStage(lead) === val) return;
         if (val === 'lost') return setLosing(lead);
-        patch(lead.id, { status: val });
+        patch(lead.id, val === 'prospect' ? { status: 'new', lead_type: 'prospect' } : val === 'new' ? { status: 'new', lead_type: 'enquiry' } : { status: val });
         await api.post(`/leads/${lead.id}/stage`, { status: val });
         toast(`${who} → ${STAGES.find((s) => s.id === val).name}`);
       } else if (kind === 'owner') {
@@ -90,7 +92,8 @@ export default function Leads({ query }) {
         <div><h1>Leads & CRM</h1><p>{openCount} open · {dueCount} due for follow-up · drag a card to change its stage or hand it to a team member</p></div>
         <div className="page-actions">
           <Button icon={Upload} onClick={() => setImporting(true)}>Import</Button>
-          <Button variant="primary" icon={Plus} onClick={() => setEditing({})}>Add enquiry</Button>
+          <Button icon={Plus} onClick={() => setEditing({ lead_type: 'prospect' })}>Add new lead</Button>
+          <Button variant="primary" icon={Plus} onClick={() => setEditing({ lead_type: 'enquiry' })}>Add enquiry</Button>
         </div>
       </div>
 
@@ -101,6 +104,11 @@ export default function Leads({ query }) {
           <option value="me">My leads</option>
           <option value="none">Not assigned</option>
           {team.filter((u) => u.id !== user.id).map((u) => <option key={u.id} value={String(u.id)}>{u.name}</option>)}
+        </select>
+        <select className="select" value={type} onChange={(e) => setType(e.target.value)} aria-label="Type">
+          <option value="">Enquiries and new leads</option>
+          <option value="enquiry">Enquiries only</option>
+          <option value="prospect">New leads (to pitch) only</option>
         </select>
         <select className="select" value={prio} onChange={(e) => setPrio(e.target.value)} aria-label="Temperature">
           <option value="">All temperatures</option>
@@ -116,7 +124,7 @@ export default function Leads({ query }) {
           <TeamStrip team={team} leads={rows} />
           <div className="kanban crm-board" data-dnd-scope>
             {STAGES.map((s) => {
-              let col = leads.filter((l) => l.status === s.id);
+              let col = leads.filter((l) => boardStage(l) === s.id);
               const closed = s.id === 'won' || s.id === 'lost';
               const total = col.length;
               const sum = col.reduce((a, l) => a + (l.value || 0), 0);
@@ -127,8 +135,8 @@ export default function Leads({ query }) {
                   <div className="kcards">
                     {col.map((l) => <LeadCard key={l.id} lead={l} onOpen={(x) => setOpenId(x.id)} drag={drag} />)}
                     {closed && total > CLOSED_LIMIT && !showClosed[s.id] && <Button variant="ghost" size="sm" onClick={() => setShowClosed({ ...showClosed, [s.id]: true })}>Show all {total}</Button>}
-                    {s.id === 'new' && <Button variant="ghost" size="sm" icon={Plus} onClick={() => setEditing({ status: 'new' })}>Add</Button>}
-                    {total === 0 && s.id !== 'new' && <div className="kempty">Drop here</div>}
+                    {(s.id === 'new' || s.id === 'prospect') && <Button variant="ghost" size="sm" icon={Plus} onClick={() => setEditing({ status: 'new', lead_type: s.id === 'prospect' ? 'prospect' : 'enquiry' })}>Add</Button>}
+                    {total === 0 && s.id !== 'new' && s.id !== 'prospect' && <div className="kempty">Drop here</div>}
                   </div>
                 </div>
               );
@@ -151,7 +159,7 @@ export default function Leads({ query }) {
                   return (
                     <tr key={l.id} className="click" onClick={() => setOpenId(l.id)}>
                       <td><div className="cell-title row" style={{ gap: 6 }}>{l.company || l.name}{l.priority === 'hot' && <PriorityDot p="hot" />}</div><div className="cell-sub">{l.company ? l.name : ''} {l.phone}</div></td>
-                      <td><StageBadge status={l.status} />{l.status === 'lost' && l.lost_reason && <div className="cell-sub">{l.lost_reason}</div>}</td>
+                      <td><StageBadge status={boardStage(l)} />{l.status === 'lost' && l.lost_reason && <div className="cell-sub">{l.lost_reason}</div>}</td>
                       <td className="small">{l.owner_name || <span className="muted">Not assigned</span>}</td>
                       <td className={`small ${f?.late ? 'overdue' : 'muted'}`}>{f ? `${shortDate(l.follow_up_date)} · ${f.text}` : '—'}</td>
                       <td className="small muted">{l.last_call_outcome ? `${outcomeName(l.last_call_outcome)} (${l.call_attempts})` : '—'}</td>
@@ -170,8 +178,8 @@ export default function Leads({ query }) {
       {view === 'report' && <Report leads={rows} />}
 
       {editing && (
-        <FormDrawer title={editing.id ? 'Edit enquiry' : 'New enquiry'} resource="leads" module="leads" schema={leadSchema}
-          initial={{ status: 'new', priority: 'warm', follow_up_date: todayISO(), owner_id: editing.id ? undefined : user.id, ...editing }}
+        <FormDrawer title={editing.id ? 'Edit lead' : editing.lead_type === 'prospect' ? 'New lead to pitch' : 'New enquiry'} resource="leads" module="leads" schema={leadSchema}
+          initial={{ status: 'new', priority: 'warm', lead_type: 'enquiry', follow_up_date: todayISO(), owner_id: editing.id ? undefined : user.id, ...editing }}
           onClose={() => setEditing(null)} onSaved={() => reload()} />
       )}
       {openLead && !editing && (
@@ -232,7 +240,7 @@ function Report({ leads }) {
   const { data: st } = useFetch('/crm/stats');
   const counts = Object.fromEntries(STAGES.map((s) => [s.id, leads.filter((l) => l.status === s.id)]));
   // Leads that reached a stage = leads now at that stage or any later one (lost leads are counted at the stage they were lost from only when known; here they count as reaching "New").
-  const order = STAGE_IDS.filter((s) => s !== 'lost');
+  const order = STAGE_IDS.filter((s) => s !== 'lost' && s !== 'prospect');
   const reached = order.map((s, i) => ({ s, n: order.slice(i).reduce((a, k) => a + counts[k].length, 0) + (i === 0 ? counts.lost.length : 0) }));
   const won = counts.won.length, lost = counts.lost.length;
   const winRate = won + lost ? Math.round((won / (won + lost)) * 100) : null;
@@ -261,6 +269,11 @@ function Report({ leads }) {
             <div key={k} className="card" style={{ padding: 12, boxShadow: 'none' }}><div className="tiny muted">{k}</div><div style={{ fontSize: 20, fontWeight: 700, color: 'var(--navy)' }}>{v}</div><div className="tiny muted">{s}</div></div>
           ))}
         </div>
+        {st?.by_type?.length > 0 && (
+          <div className="mt16"><div className="small strong mb8">Enquiries vs new leads we pitch</div>
+            {st.by_type.map((r) => <div key={r.lead_type} className="row small" style={{ padding: '3px 0' }}><span className="grow">{r.lead_type === 'prospect' ? 'New leads (we pitch)' : 'Enquiries (they contacted us)'}</span><span className="muted">{r.n} leads · {r.won} won</span><span className="strong" style={{ width: 48, textAlign: 'right' }}>{r.won + r.lost ? `${Math.round((r.won / (r.won + r.lost)) * 100)}%` : '—'}</span></div>)}
+          </div>
+        )}
         {st?.lost_reasons?.length > 0 && (
           <div className="mt16"><div className="small strong mb8">Why leads were lost</div>
             {st.lost_reasons.map((r) => <div key={r.reason} className="row small" style={{ padding: '3px 0' }}><span className="grow">{r.reason}</span><span className="strong">{r.n}</span></div>)}

@@ -29,6 +29,7 @@ export default function LeadImport({ onClose, onDone }) {
   const [fileName, setFileName] = useState('');
   const [paste, setPaste] = useState('');
   const [source, setSource] = useState('Lead sheet');
+  const [leadType, setLeadType] = useState('prospect');
   const [assign, setAssign] = useState('round_robin');
   const [pool, setPool] = useState([]);
   const [busy, setBusy] = useState(false);
@@ -53,7 +54,7 @@ export default function LeadImport({ onClose, onDone }) {
   const run = async () => {
     setBusy(true);
     try {
-      const r = await api.post('/leads/import', { rows, source, assign: assign === 'none' ? '' : assign, pool, label: fileName || 'pasted rows' });
+      const r = await api.post('/leads/import', { rows, source, lead_type: leadType, assign: assign === 'none' ? '' : assign, pool, label: fileName || 'pasted rows' });
       setResult(r);
       onDone();
     } catch (e) { toast(e.message, 'error'); } finally { setBusy(false); }
@@ -84,7 +85,7 @@ export default function LeadImport({ onClose, onDone }) {
         {result ? (
           <div className="alert success"><CheckCircle2 /><div>
             <div className="strong">{result.added} new lead{result.added === 1 ? '' : 's'} added</div>
-            <div className="small">{result.duplicates} already in the CRM (skipped){result.skipped ? ` · ${result.skipped} row${result.skipped === 1 ? '' : 's'} without a phone or email (skipped)` : ''}. New leads are in “New enquiry” and on the tele-calling desk for today.</div>
+            <div className="small">{result.duplicates} already in the CRM (skipped){result.skipped ? ` · ${result.skipped} row${result.skipped === 1 ? '' : 's'} without a phone or email (skipped)` : ''}. They are on the pipeline and on the tele-calling desk for today.</div>
           </div></div>
         ) : (
           <>
@@ -134,6 +135,12 @@ export default function LeadImport({ onClose, onDone }) {
                   </table>
                 </div>
                 <div className="form-grid">
+                  <Field label="These are">
+                    <select className="select" value={leadType} onChange={(e) => setLeadType(e.target.value)}>
+                      <option value="prospect">New leads to pitch (we contact them)</option>
+                      <option value="enquiry">Enquiries (they contacted us)</option>
+                    </select>
+                  </Field>
                   <Field label="Source name" hint="Used when a row has no Source column"><input className="input" value={source} onChange={(e) => setSource(e.target.value)} /></Field>
                   <Field label="Assign to">
                     <select className="select" value={assign} onChange={(e) => setAssign(e.target.value)}>

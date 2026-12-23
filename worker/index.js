@@ -283,12 +283,13 @@ const RESOURCES = {
   },
   leads: {
     alias: 'l',
-    cols: ['name', 'company', 'phone', 'email', 'city', 'source_id', 'service_interest', 'status', 'value', 'follow_up_date', 'follow_up_time', 'priority', 'lost_reason', 'owner_id', 'client_id', 'notes', 'extra'],
+    cols: ['name', 'company', 'phone', 'email', 'city', 'source_id', 'service_interest', 'status', 'value', 'follow_up_date', 'follow_up_time', 'priority', 'lost_reason', 'lead_type', 'owner_id', 'client_id', 'notes', 'extra'],
     required: ['name'],
     touch: true,
     before: (row, old) => {
       if (row.status !== undefined && !LEAD_STAGES.includes(row.status)) row.status = old?.status || 'new';
       if (row.priority !== undefined && !['hot', 'warm', 'cold'].includes(row.priority)) row.priority = 'warm';
+      if (row.lead_type !== undefined && !['enquiry', 'prospect'].includes(row.lead_type)) row.lead_type = 'enquiry';
       if (row.status && (!old || row.status !== old.status)) row.stage_changed_at = new Date().toISOString().replace('T', ' ').slice(0, 19);
       if (row.status && row.status !== 'lost') row.lost_reason = null;
     },

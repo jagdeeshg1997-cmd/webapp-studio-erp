@@ -6,7 +6,7 @@ import { rowToLead, phoneKey, parseTable, sheetCsvUrl } from '../shared/leadmap.
 export const LEAD_STAGES = ['new', 'contacted', 'discovery', 'qualified', 'demo', 'proposal', 'concept', 'negotiation', 'won', 'lost'];
 export const OPEN_STAGES = LEAD_STAGES.filter((s) => !['won', 'lost'].includes(s));
 const STAGE_NAMES = {
-  new: 'New enquiry', contacted: 'Contacted', discovery: 'Discovery call', qualified: 'Qualified', demo: 'Demo',
+  prospect: 'New lead (to pitch)', new: 'New enquiry', contacted: 'Contacted', discovery: 'Discovery call', qualified: 'Qualified', demo: 'Demo',
   proposal: 'Proposal sent', concept: 'Concept & design', negotiation: 'Negotiation & finalisation', won: 'Won', lost: 'Lost',
 };
 export const stageName = (s) => STAGE_NAMES[s] || s;
@@ -76,7 +76,7 @@ async function findDuplicate(db, lead, openOnly) {
  * Website: a repeat enquiry from someone with an open lead is added to that lead's history (and it is pulled to today).
  * Sheet / import / API: a phone or email already in the CRM is skipped, so the same sheet can be synced again safely.
  */
-export async function captureLead(db, raw, { channel, defaultSource, assign, userId, label }) {
+export async function captureLead(db, raw, { channel, defaultSource, assign, userId, label, leadType }) {
   const lead = rowToLead(raw);
   if (!lead) return { skipped: true };
   const t = today();
@@ -92,13 +92,14 @@ export async function captureLead(db, raw, { channel, defaultSource, assign, use
   const owner = await assign();
   const src = await sourceId(db, lead.source || defaultSource);
   const r = await run(db, `INSERT INTO leads (name, company, phone, email, city, source_id, service_interest, status, value, priority,
-      follow_up_date, owner_id, notes, channel, stage_changed_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'new', ?, ?, ?, ?, ?, ?, ?)`,
+      follow_up_date, owner_id, notes, channel, stage_changed_at, lead_type) VALUES (?, ?, ?, ?, ?, ?, ?, 'new', ?, ?, ?, ?, ?, ?, ?, ?)`,
     lead.name, lead.company && lead.company !== lead.name ? lead.company : null, lead.phone || null, lead.email || null, lead.city || null, src,
-    lead.service_interest || null, lead.value || 0, lead.priority || (channel === 'website' ? 'hot' : 'warm'), t, owner, lead.notes || null, channel, nowSql());
+    lead.service_interest || null, lead.value || 0, lead.priority || (channel === 'website' ? 'hot' : 'warm'), t, owner, lead.notes || null, channel, nowSql(),
+    leadType || (channel === 'website' ? 'enquiry' : 'prospect'));
   const id = r.meta.last_row_id;
   const who = owner ? (await first(db, 'SELECT name FROM users WHERE id = ?', owner))?.name : null;
   await run(db, "INSERT INTO lead_activities (lead_id, kind, body, user_id) VALUES (?, 'status', ?, ?)", id,
-    `Lead received via ${label || channel}${who ? `, assigned to ${who}` : ''}.`, userId || null);
+    `${(leadType || (channel === 'website' ? 'enquiry' : 'prospect')) === 'prospect' ? 'New lead to pitch' : 'Enquiry'} added via ${label || channel}${who ? `, assigned to ${who}` : ''}.`, userId || null);
   return { added: true, id };
 }
 
@@ -174,7 +175,8 @@ export function registerCrm(app, { staffOnly, adminOnly, fail }) {
     if (viaKey) {
       const rows = Array.isArray(body) ? body : Array.isArray(body.leads) ? body.leads : [body];
       if (rows.length > 500) return c.json({ error: 'Send at most 500 leads per request.' }, 400);
-      const res = await importRows(db, rows, { channel: 'api', defaultSource: body.source_name || 'AI lead agent', label: 'the lead API', assignMode: s.crm.assign, pool: s.crm.assign_pool });
+      const res = await importRows(db, rows, { channel: 'api', defaultSource: body.source_name || 'AI lead agent', label: 'the lead API', assignMode: s.crm.assign, pool: s.crm.assign_pool,
+        leadType: body.lead_type === 'enquiry' ? 'enquiry' : 'prospect' });
       return c.json(res);
     }
 
@@ -197,15 +199,19 @@ export function registerCrm(app, { staffOnly, adminOnly, fail }) {
   // ------------------------------------------------ stage, assignment, calls
   app.post('/api/leads/:id/stage', staffOnly, async (c) => {
     const db = c.env.DB;
-    const { status, lost_reason, note } = await c.req.json();
-    if (!LEAD_STAGES.includes(status)) fail(400, 'Unknown stage.');
+    const { status: target, lost_reason, note } = await c.req.json();
+    // "prospect" is the New lead (to pitch) column: stage New with lead type prospect. "new" is New enquiry.
+    if (target !== 'prospect' && !LEAD_STAGES.includes(target)) fail(400, 'Unknown stage.');
+    const status = target === 'prospect' ? 'new' : target;
     const lead = await first(db, 'SELECT * FROM leads WHERE id = ?', c.req.param('id'));
     if (!lead) fail(404, 'Lead not found.');
-    if (lead.status === status) return c.json({ ok: true });
-    await run(db, 'UPDATE leads SET status = ?, lost_reason = ?, stage_changed_at = ?, updated_at = ? WHERE id = ?',
-      status, status === 'lost' ? (String(lost_reason || '').slice(0, 200) || null) : null, nowSql(), nowSql(), lead.id);
+    const type = target === 'prospect' ? 'prospect' : target === 'new' ? 'enquiry' : lead.lead_type;
+    const from = lead.status === 'new' && lead.lead_type === 'prospect' ? 'prospect' : lead.status;
+    if (from === target) return c.json({ ok: true });
+    await run(db, 'UPDATE leads SET status = ?, lead_type = ?, lost_reason = ?, stage_changed_at = ?, updated_at = ? WHERE id = ?',
+      status, type, status === 'lost' ? (String(lost_reason || '').slice(0, 200) || null) : null, nowSql(), nowSql(), lead.id);
     await run(db, "INSERT INTO lead_activities (lead_id, kind, body, user_id, is_demo) VALUES (?, 'status', ?, ?, ?)", lead.id,
-      `${stageName(lead.status)} → ${stageName(status)}${status === 'lost' && lost_reason ? ` (${String(lost_reason).slice(0, 200)})` : ''}${note ? `. ${String(note).slice(0, 1000)}` : ''}`,
+      `${stageName(from)} → ${stageName(target)}${status === 'lost' && lost_reason ? ` (${String(lost_reason).slice(0, 200)})` : ''}${note ? `. ${String(note).slice(0, 1000)}` : ''}`,
       c.get('user').id, lead.is_demo);
     return c.json({ ok: true });
   });
@@ -260,7 +266,7 @@ export function registerCrm(app, { staffOnly, adminOnly, fail }) {
     const db = c.env.DB;
     const dayStart = istDayStartUtc();
     const monthStart = new Date(Date.parse(`${today().slice(0, 8)}01T00:00:00+05:30`)).toISOString().replace('T', ' ').slice(0, 19);
-    const [calls, perUser, bySource, byStage, conv, lost, imports] = await Promise.all([
+    const [calls, perUser, bySource, byStage, conv, lost, byType, imports] = await Promise.all([
       all(db, `SELECT user_id, COUNT(*) n, SUM(outcome IN ('interested','callback','meeting','not_interested')) connected
                FROM lead_activities WHERE kind = 'call' AND created_at >= ? GROUP BY user_id`, dayStart),
       all(db, `SELECT u.id, u.name,
@@ -276,10 +282,11 @@ export function registerCrm(app, { staffOnly, adminOnly, fail }) {
       all(db, 'SELECT status, COUNT(*) n, COALESCE(SUM(value),0) v FROM leads GROUP BY status'),
       first(db, `SELECT COUNT(*) n, AVG(julianday(stage_changed_at) - julianday(created_at)) days FROM leads WHERE status = 'won' AND stage_changed_at IS NOT NULL`),
       all(db, "SELECT COALESCE(lost_reason, 'Not recorded') reason, COUNT(*) n FROM leads WHERE status = 'lost' GROUP BY reason ORDER BY n DESC LIMIT 8"),
+      all(db, "SELECT lead_type, COUNT(*) n, SUM(status = 'won') won, SUM(status = 'lost') lost FROM leads GROUP BY lead_type"),
       all(db, 'SELECT i.*, u.name user_name FROM lead_imports i LEFT JOIN users u ON u.id = i.user_id ORDER BY i.id DESC LIMIT 5'),
     ]);
     return c.json({ calls_today: calls, team: perUser, by_source: bySource, by_stage: byStage,
-      avg_days_to_win: conv?.days != null ? Math.round(conv.days * 10) / 10 : null, lost_reasons: lost, imports, outcomes: CALL_OUTCOMES });
+      avg_days_to_win: conv?.days != null ? Math.round(conv.days * 10) / 10 : null, lost_reasons: lost, by_type: byType, imports, outcomes: CALL_OUTCOMES });
   });
 
   // ------------------------------------------------ spreadsheet import (Excel / CSV / pasted rows)
@@ -288,7 +295,7 @@ export function registerCrm(app, { staffOnly, adminOnly, fail }) {
     if (!Array.isArray(b.rows) || !b.rows.length) fail(400, 'No rows to import.');
     if (b.rows.length > 2000) fail(400, 'Import at most 2,000 rows at a time.');
     const res = await importRows(c.env.DB, b.rows, { channel: 'import', defaultSource: b.source || 'Lead sheet', label: String(b.label || 'a spreadsheet import').slice(0, 80),
-      assignMode: b.assign ?? '', pool: b.pool || [], userId: c.get('user').id });
+      assignMode: b.assign ?? '', pool: b.pool || [], userId: c.get('user').id, leadType: b.lead_type === 'enquiry' ? 'enquiry' : 'prospect' });
     return c.json(res);
   });
 

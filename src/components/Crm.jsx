@@ -6,7 +6,7 @@ import { api } from '../lib/api.js';
 import { money, shortDate, relDays, todayISO, addDays, cleanPhone, initials, fillTemplate } from '../lib/format.js';
 import { Button, Badge, Drawer, Modal, Field, useUi } from './ui.jsx';
 import { CustomFieldValues } from './FormDrawer.jsx';
-import { STAGES, stageOf, isOpen, OUTCOMES, outcomeName, PRIORITIES, LOST_REASONS, CHANNELS } from '../lib/crm.js';
+import { STAGES, stageOf, isOpen, boardStage, OUTCOMES, outcomeName, PRIORITIES, LOST_REASONS, CHANNELS } from '../lib/crm.js';
 
 export const CHANNEL_ICONS = { website: Globe, sheet: FileSpreadsheet, import: Upload, api: Bot };
 
@@ -45,7 +45,7 @@ export function LeadCard({ lead, onOpen, drag, showStage }) {
       <div className="small muted ellipsis">{[lead.company ? lead.name : lead.city, lead.phone].filter(Boolean).join(' · ') || lead.email}</div>
       {lead.service_interest && <div className="small mt8 ellipsis" style={{ color: 'var(--ink)' }}>{lead.service_interest}</div>}
       <div className="meta">
-        {showStage && <StageBadge status={lead.status} />}
+        {showStage && <StageBadge status={boardStage(lead)} />}
         {lead.value > 0 && <span className="strong" style={{ fontSize: 12.5, color: 'var(--ink)' }}>{money(lead.value)}</span>}
         {lead.priority === 'hot' && <PriorityDot p="hot" />}
         {ChannelIcon && <span className="chip" title={CHANNELS[lead.channel]}><ChannelIcon size={12} />{CHANNELS[lead.channel]}</span>}
@@ -196,7 +196,7 @@ export function LeadDetail({ lead, onClose, onEdit, onChanged }) {
     go(`/doc/new?type=quotation&client=${clientId}&lead=${lead.id}`);
   };
   const setStage = async (status) => {
-    if (status === lead.status) return;
+    if (status === cur) return;
     if (status === 'lost') return setLosing(true);
     try { await api.post(`/leads/${lead.id}/stage`, { status }); changed(); } catch (e) { toast(e.message, 'error'); }
   };
@@ -205,7 +205,8 @@ export function LeadDetail({ lead, onClose, onEdit, onChanged }) {
   };
   const setPriority = async (priority) => { await api.put(`/leads/${lead.id}`, { priority }); onChanged(); };
   const ICONS = { note: StickyNote, call: PhoneCall, status: ArrowRightLeft, meeting: Calendar, assign: UserCheck };
-  const idx = STAGES.findIndex((s) => s.id === lead.status);
+  const cur = boardStage(lead);
+  const idx = STAGES.findIndex((s) => s.id === cur);
   const f = followLabel(lead);
 
   return (
@@ -229,7 +230,7 @@ export function LeadDetail({ lead, onClose, onEdit, onChanged }) {
           <div className="stepper-pills">
             {STAGES.map((s, i) => {
               const done = lead.status !== 'lost' && i < idx;
-              const on = s.id === lead.status;
+              const on = s.id === cur;
               return (
                 <button key={s.id} type="button" title={s.hint} className={`spill ${on ? 'on' : ''} ${done ? 'done' : ''} ${s.id === 'lost' ? 'lost' : ''}`} style={{ '--c': s.color }} onClick={() => setStage(s.id)}>
                   {done && <Check size={12} />}{s.name}
@@ -237,7 +238,7 @@ export function LeadDetail({ lead, onClose, onEdit, onChanged }) {
               );
             })}
           </div>
-          <div className="tiny muted mt8">{stageOf(lead.status).hint}</div>
+          <div className="tiny muted mt8">{stageOf(cur).hint}</div>
         </div>
 
         <div className="form-grid">
@@ -258,6 +259,7 @@ export function LeadDetail({ lead, onClose, onEdit, onChanged }) {
           {[['Interested in', lead.service_interest], ['Expected value', money(lead.value)],
             ['Next follow-up', f ? `${shortDate(lead.follow_up_date)} (${f.text})` : '—'], ['Calls made', lead.call_attempts ? `${lead.call_attempts} · last: ${outcomeName(lead.last_call_outcome)}` : 'None yet'],
             ['Phone', lead.phone], ['Email', lead.email], ['City', lead.city],
+            ['Type', lead.lead_type === 'prospect' ? 'New lead (we pitch)' : 'Enquiry (they contacted us)'],
             ['Came from', [CHANNELS[lead.channel], lead.source_name].filter(Boolean).join(' · ')],
             ...(lead.status === 'lost' ? [['Lost because', lead.lost_reason]] : []),
             ['Added', shortDate(lead.created_at)]].map(([k, v]) => (

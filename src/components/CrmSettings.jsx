@@ -47,7 +47,7 @@ export default function CrmSettings() {
 
   return (
     <div className="stack">
-      <Card title="Who gets new leads" sub="Applies to leads from the website, the Google Sheet and the lead API. They land in “New enquiry” with today's follow-up.">
+      <Card title="Who gets new leads" sub="Applies to leads from the website, the Google Sheet and the lead API. Website enquiries land in “New enquiry”; sheet and API leads land in “New lead (to pitch)”. All get today's follow-up.">
         <div className="form-grid">
           <Field label="Assign new leads to">
             <select className="select" value={v.assign || ''} onChange={(e) => set('assign', e.target.value)}>

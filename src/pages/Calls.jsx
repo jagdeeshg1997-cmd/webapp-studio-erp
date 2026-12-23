@@ -6,7 +6,7 @@ import { cleanPhone, todayISO, addDays, longDate } from '../lib/format.js';
 import { Button, Card, Loading, Empty, Tabs } from '../components/ui.jsx';
 import { StageBadge, PriorityDot, CallLogModal, LeadDetail, followLabel, CHANNEL_ICONS } from '../components/Crm.jsx';
 import LeadImport from '../components/LeadImport.jsx';
-import { isOpen, outcomeName, CHANNELS } from '../lib/crm.js';
+import { isOpen, boardStage, outcomeName, CHANNELS } from '../lib/crm.js';
 
 const PRI = { hot: 0, warm: 1, cold: 2 };
 
@@ -129,9 +129,9 @@ function CallRow({ lead, t, onLog, onOpen }) {
         <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
           <span className="strong">{lead.company || lead.name}</span>
           {lead.priority === 'hot' && <PriorityDot p="hot" />}
-          <StageBadge status={lead.status} />
+          <StageBadge status={boardStage(lead)} />
           {tag && <span className={`tag ${tag === 'Overdue' ? 'late' : 'today'}`}>{tag}</span>}
-          {lead.status === 'new' && !lead.call_attempts && <span className="tag new">Not called</span>}
+          {lead.status === 'new' && !lead.call_attempts && <span className="tag new">{lead.lead_type === 'prospect' ? 'To pitch' : 'Not called'}</span>}
         </div>
         <div className="small muted mt4">{[lead.company ? lead.name : null, lead.phone || lead.email, lead.city].filter(Boolean).join(' · ')}</div>
         {lead.service_interest && <div className="small mt4">{lead.service_interest}</div>}
