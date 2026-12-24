@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { stageOf } from '../lib/crm.js';
 import { Wallet, TrendingUp, Repeat, AlertTriangle, ArrowRight, Phone, Users, ListChecks, FileText } from 'lucide-react';
 import { useApp, useFetch, go } from '../lib/store.jsx';
@@ -11,13 +11,21 @@ const OUTFLOW = '#E07B39';
 
 function CashChart({ months }) {
   const [hover, setHover] = useState(null);
-  const W = 640, H = 220, padL = 44, padB = 26, padT = 10;
+  // On wide cards the drawing area widens instead of scaling up, so the chart stays a sensible height.
+  const box = useRef(null);
+  const [W, setW] = useState(640);
+  useEffect(() => {
+    const ro = new ResizeObserver(([e]) => setW(Math.max(640, Math.round(e.contentRect.width / 1.4))));
+    ro.observe(box.current);
+    return () => ro.disconnect();
+  }, []);
+  const H = 220, padL = 44, padB = 26, padT = 10;
   const max = Math.max(1, ...months.flatMap((m) => [m.income, m.outflow]));
   const nice = Math.pow(10, Math.floor(Math.log10(max)));
   const top = Math.ceil(max / nice) * nice;
   const plotW = W - padL, plotH = H - padB - padT;
   const groupW = plotW / months.length;
-  const barW = Math.min(22, groupW / 3.2);
+  const barW = Math.min(22 * (W / 640), 40, groupW / 3.2);
   const y = (v) => padT + plotH - (v / top) * plotH;
   const ticks = [0, top / 2, top];
   const bar = (x, v, color) => {
@@ -28,7 +36,7 @@ function CashChart({ months }) {
     return <path d={`M${x},${padT + plotH} V${yy + r} Q${x},${yy} ${x + r},${yy} H${x + barW - r} Q${x + barW},${yy} ${x + barW},${yy + r} V${padT + plotH} Z`} fill={color} />;
   };
   return (
-    <div className="chart" style={{ position: 'relative' }}>
+    <div className="chart" ref={box} style={{ position: 'relative' }}>
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Money in and money out by month, last six months">
         {ticks.map((t) => (
           <g key={t}>
@@ -117,6 +125,7 @@ export default function Dashboard() {
         </div>
       </div>
 
+      <div className="dash">
       <div className="grid g3 mt16">
         <Card className="span2" title="Money in vs money out" sub="Payments received against payments made and expenses, last 6 months"
           actions={<div className="chart-legend"><span><i style={{ background: INCOME }} />Money in</span><span><i style={{ background: OUTFLOW }} />Money out</span></div>}>
@@ -184,7 +193,7 @@ export default function Dashboard() {
         </Card>
       </div>
 
-      <Card className="mt16" title="Recent documents" pad={false}>
+      <Card className="mt16 dash-docs" title="Recent documents" pad={false}>
         <div className="table-wrap mt8">
           <table className="tbl">
             <thead><tr><th>Number</th><th>Type</th><th>Client</th><th>Date</th><th className="num">Total</th><th>Status</th></tr></thead>
@@ -204,6 +213,7 @@ export default function Dashboard() {
           {d.recentDocs.length === 0 && <Empty icon={FileText} title="No documents yet">Create your first quotation to get started.</Empty>}
         </div>
       </Card>
+      </div>
       {d.overdue_count > 0 && (
         <div className="alert warn mt16" style={{ cursor: 'pointer' }} onClick={() => go('/invoices?state=overdue')}>
           <AlertTriangle />{d.overdue_count} invoice{d.overdue_count > 1 ? 's are' : ' is'} overdue, {money(d.overdue)} in total. Open invoices to follow up.

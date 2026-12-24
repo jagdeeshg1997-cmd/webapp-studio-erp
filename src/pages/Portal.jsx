@@ -16,7 +16,7 @@ export default function Portal({ user, onSignOut }) {
         <img src="/logo-reverse.svg" alt="Webapp Studio" />
         <div className="row"><span className="small hide-sm" style={{ color: '#C9D6E6' }}>{user.name}</span><Button size="sm" icon={LogOut} onClick={onSignOut}>Sign out</Button></div>
       </header>
-      <div className="content" style={{ maxWidth: 1100, paddingTop: 28 }}>
+      <div className="content portal-content">
         {err && <div className="alert error">{err}</div>}
         {!d && !err && <Loading />}
         {d && <PortalBody d={d} />}

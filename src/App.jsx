@@ -82,6 +82,10 @@ function Shell() {
   const { lookups, settings, user, onSignOut } = useApp();
   const route = useRoute();
   const [open, setOpen] = useState(false);
+  const [narrow, setNarrow] = useState(() => localStorage.getItem('ws.side.hidden') === '1');
+  useEffect(() => localStorage.setItem('ws.side.hidden', narrow ? '1' : '0'), [narrow]);
+  // Phones slide the menu over the page; on a computer the same button hides it to give the page more room.
+  const toggleMenu = () => (window.matchMedia('(max-width: 900px)').matches ? setOpen(true) : setNarrow((n) => !n));
   const [scrolled, setScrolled] = useState(false);
   const [pwOpen, setPwOpen] = useState(false);
   const install = useInstall();
@@ -103,7 +107,7 @@ function Shell() {
   };
 
   return (
-    <div className="shell">
+    <div className={`shell ${narrow ? 'side-hidden' : ''}`}>
       <aside className={`side ${open ? 'open' : ''}`}>
         <a className="side-brand" href="#/dashboard"><img src="/logo-reverse.svg" alt="Webapp Studio" /></a>
         {NAV.map((g) => (
@@ -134,7 +138,7 @@ function Shell() {
       <div className={`scrim ${open ? 'open' : ''}`} onClick={() => setOpen(false)} />
       <div className="main">
         <header className={`topbar ${scrolled ? 'scrolled' : ''}`}>
-          <Button variant="ghost" icon={MenuIcon} className="menu-btn" onClick={() => setOpen(true)} aria-label="Open menu" />
+          <Button variant="ghost" icon={MenuIcon} className="menu-btn" onClick={toggleMenu} aria-label="Show or hide menu" title="Show or hide menu" />
           <GlobalSearch />
           <div className="grow" />
           <Menu trigger={(t) => <Button variant="primary" icon={Plus} onClick={t}>New</Button>}>

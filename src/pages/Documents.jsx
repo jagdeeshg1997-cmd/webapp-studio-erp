@@ -65,7 +65,7 @@ export function DocumentList({ type, query = {} }) {
 }
 
 /** Scales the 794px sheet to fit its container. */
-export function ScaledSheet({ children, maxScale = 1 }) {
+export function ScaledSheet({ children, maxScale = 1.35 }) {
   const ref = useRef(null);
   const inner = useRef(null);
   const [scale, setScale] = useState(1);
@@ -156,11 +156,11 @@ export function DocumentView({ id }) {
 
       <div className="doc-layout">
         <div className="doc-stage">
-          <div style={{ width: '100%', maxWidth: 794 }}>
+          <div className="doc-fit">
             <ScaledSheet><DocumentSheet doc={doc} client={doc.client} settings={settings} /></ScaledSheet>
           </div>
         </div>
-        <div className="stack">
+        <div className="stack doc-side">
           <Card title="Summary">
             <div className="totals">
               <span className="muted">Subtotal</span><span className="right mono">{money(doc.subtotal)}</span>

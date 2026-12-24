@@ -36,7 +36,7 @@ export function Projects({ query }) {
         { value: 'open', label: 'Open', count: data.filter((p) => ['planning', 'active', 'on_hold'].includes(p.status)).length },
         { value: 'completed', label: 'Completed', count: data.filter((p) => p.status === 'completed').length },
         { value: 'all', label: 'All', count: data.length }]} /></div>
-      <div className="grid g3">
+      <div className="grid g3 proj-grid">
         {rows.map((p) => {
           const left = p.end_date ? daysBetween(t0, p.end_date) : null;
           return (

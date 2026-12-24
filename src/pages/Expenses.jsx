@@ -42,7 +42,7 @@ export default function Expenses({ query }) {
         <div><h1>Expenses</h1><p>Running costs of the studio · {money(total)} {month ? 'this period' : 'in total'}</p></div>
         <Button variant="primary" icon={Plus} onClick={() => setEditing({})}>Add expense</Button>
       </div>
-      <div className="grid g3" style={{ alignItems: 'start' }}>
+      <div className="grid g3 side-split" style={{ alignItems: 'start' }}>
         <Card className="span2" pad={false}>
           <div className="toolbar">
             <div className="search" style={{ maxWidth: 220 }}><Search /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search…" /></div>

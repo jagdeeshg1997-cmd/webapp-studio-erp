@@ -174,7 +174,7 @@ export function ReceiptView({ id }) {
         </div>
       </div>
       <div className="doc-layout">
-        <div className="doc-stage"><div style={{ width: '100%', maxWidth: 794 }}><ScaledSheet><ReceiptSheet payment={payment} settings={settings} /></ScaledSheet></div></div>
+        <div className="doc-stage"><div className="doc-fit"><ScaledSheet><ReceiptSheet payment={payment} settings={settings} /></ScaledSheet></div></div>
         <div className="stack"><SendHistory refType="receipt" refId={p.id} reloadKey={sentKey} /></div>
       </div>
       <div className="print-area" style={{ position: 'fixed', left: -10000, top: 0 }} aria-hidden><div ref={ref}><ReceiptSheet payment={payment} settings={settings} /></div></div>
