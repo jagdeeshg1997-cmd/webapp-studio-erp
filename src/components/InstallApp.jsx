@@ -11,6 +11,8 @@ if (typeof window !== 'undefined') {
 }
 
 export const isStandalone = () => window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone === true;
+// Opened from a home screen icon that still shows the title and web address bar: an old shortcut, not the installed app.
+const isOldShortcut = () => window.matchMedia?.('(display-mode: minimal-ui)').matches;
 const isIos = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const isPhone = () => window.matchMedia?.('(max-width: 900px)').matches;
 
@@ -27,18 +29,21 @@ export function useInstall() {
   return { can, install, helpModal };
 }
 
+const HIDE_KEY = 'ws.install.hide.2';
+
 export function InstallBanner() {
   const { can, install, helpModal } = useInstall();
-  const [hidden, setHidden] = useState(() => Number(localStorage.getItem('ws.install.hide') || 0) > Date.now());
-  if (!can || hidden || !isPhone()) return helpModal || null;
-  const hide = () => { localStorage.setItem('ws.install.hide', String(Date.now() + 7 * 864e5)); setHidden(true); };
+  const [hidden, setHidden] = useState(() => Number(localStorage.getItem(HIDE_KEY) || 0) > Date.now());
+  const old = isOldShortcut();
+  if (!can || (hidden && !old) || !isPhone()) return helpModal || null;
+  const hide = () => { localStorage.setItem(HIDE_KEY, String(Date.now() + 7 * 864e5)); setHidden(true); };
   return (
     <>
       <div className="install-banner">
         <img src="/icon-192.png" alt="" />
-        <div className="grow"><b>Install Webapp Studio ERP</b><span>Opens full screen like a phone app</span></div>
+        <div className="grow"><b>{old ? 'Remove the web address bar' : 'Install Webapp Studio ERP'}</b><span>{old ? 'Reinstall once to open full screen' : 'Opens full screen like a phone app'}</span></div>
         <Button variant="primary" size="sm" onClick={install}>Install</Button>
-        <button type="button" className="x" onClick={hide} aria-label="Not now"><X size={16} /></button>
+        {!old && <button type="button" className="x" onClick={hide} aria-label="Not now"><X size={16} /></button>}
       </div>
       {helpModal}
     </>
@@ -58,10 +63,11 @@ function InstallHelp({ onClose }) {
         </ol>
       ) : (
         <ol className="install-steps">
+          <li>If the ERP is already on your phone, press and hold its icon and tap <b>Uninstall</b>. If you only see <b>Remove</b>, tap that.</li>
           <li>Open <b>erp.webappstudio.in</b> in <b>Chrome</b>.</li>
           <li>Tap the <b>⋮</b> menu at the top right.</li>
-          <li>Tap <b>Install app</b> (not "Add shortcut"), then <b>Install</b>.</li>
-          <li>If you added a shortcut before, remove it from the home screen first.</li>
+          <li>Tap <b>Install app</b> or <b>Add to Home screen</b>, then choose <b>Install</b>, not "Create shortcut".</li>
+          <li>Open the new <b>WS ERP</b> icon. It runs full screen.</li>
         </ol>
       )}
     </Modal>

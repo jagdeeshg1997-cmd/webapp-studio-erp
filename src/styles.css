@@ -547,8 +547,8 @@ body.dnd-active .team-drop { border-style: dashed; border-color: var(--blue); }
   .doc-layout { grid-template-columns: 1fr; }
 }
 @media (max-width: 900px) {
-  .side { position: fixed; left: 0; top: 0; transform: translateX(-100%); transition: transform .2s ease; box-shadow: var(--shadow-l); }
-  .side.open { transform: none; }
+  .side { position: fixed; left: 0; top: 0; transform: translateX(-100%); transition: transform .2s ease; }
+  .side.open { transform: none; box-shadow: var(--shadow-l); }
   .scrim.open { display: block; position: fixed; inset: 0; background: rgba(11, 42, 74, .4); z-index: 35; }
   .menu-btn { display: inline-flex; }
   .topbar, .content { padding-left: 16px; padding-right: 16px; }
