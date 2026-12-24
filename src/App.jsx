@@ -1,7 +1,7 @@
 import { InstallBanner, useInstall } from './components/InstallApp.jsx';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  LayoutDashboard, Users, Building2, FileText, ClipboardCheck, Receipt, FolderKanban, ListChecks, ArrowDownLeft, ArrowUpRight,
+  LayoutDashboard, CalendarDays, CalendarPlus, Users, Building2, FileText, ClipboardCheck, Receipt, FolderKanban, ListChecks, ArrowDownLeft, ArrowUpRight,
   Wallet, Repeat, Package, Settings as SettingsIcon, PhoneCall, MoreHorizontal, Search, Plus, Menu as MenuIcon, LogOut, KeyRound, Download, ChevronDown,
 } from 'lucide-react';
 import { api } from './lib/api.js';
@@ -9,6 +9,9 @@ import { AppProvider, useApp, useRoute, go } from './lib/store.jsx';
 import { UiProvider, Button, Menu, Avatar, Loading, Modal, Field, useUi } from './components/ui.jsx';
 import { AuthScreen } from './pages/Auth.jsx';
 import Dashboard from './pages/Dashboard.jsx';
+import Calendar from './pages/Calendar.jsx';
+import { CommitmentsProvider, ReminderPopup, useCommitments } from './components/Commitments.jsx';
+import { dropPush } from './lib/push.js';
 import Leads from './pages/Leads.jsx';
 import Calls from './pages/Calls.jsx';
 import { Clients, ClientDetail } from './pages/Clients.jsx';
@@ -25,7 +28,7 @@ import Portal from './pages/Portal.jsx';
 import { PublicDocument, PublicReceipt } from './pages/Public.jsx';
 
 const NAV = [
-  { group: 'Overview', items: [{ to: 'dashboard', label: 'Dashboard', icon: LayoutDashboard }] },
+  { group: 'Overview', items: [{ to: 'dashboard', label: 'Dashboard', icon: LayoutDashboard }, { to: 'calendar', label: 'Calendar', icon: CalendarDays }] },
   { group: 'Sales', items: [
     { to: 'leads', label: 'Leads & CRM', icon: Users },
     { to: 'calls', label: 'Tele-calling', icon: PhoneCall },
@@ -69,17 +72,18 @@ function Root() {
   if (!state) return <Loading />;
   if (state.error) return <div className="center-load"><div className="alert error">Could not reach the server. Please refresh.</div></div>;
   if (!state.user) return <AuthScreen needsSetup={state.needsSetup} onDone={load} />;
-  const signOut = async () => { await api.post('/auth/logout'); window.location.hash = ''; load(); };
+  const signOut = async () => { await dropPush().catch(() => {}); await api.post('/auth/logout'); window.location.hash = ''; load(); };
   if (state.user.role === 'client') return <Portal user={state.user} onSignOut={signOut} />;
   return (
     <AppProvider user={state.user} onSignOut={signOut}>
-      <Shell />
+      <CommitmentsProvider><Shell /></CommitmentsProvider>
     </AppProvider>
   );
 }
 
 function Shell() {
   const { lookups, settings, user, onSignOut } = useApp();
+  const { dueCount, late } = useCommitments();
   const route = useRoute();
   const [open, setOpen] = useState(false);
   const [narrow, setNarrow] = useState(() => localStorage.getItem('ws.side.hidden') === '1');
@@ -115,7 +119,7 @@ function Shell() {
             <div className="side-label">{g.group}</div>
             {g.items.map((it) => (
               <a key={it.to} href={`#/${it.to}`} className={`nav-item ${activeFor(it.to) ? 'active' : ''}`}>
-                <it.icon />{it.label}
+                <it.icon />{it.label}{it.to === 'calendar' && dueCount > 0 && <span className={`nav-count ${late ? 'warn' : ''}`} title="Due today or overdue">{dueCount}</span>}
               </a>
             ))}
           </div>
@@ -142,6 +146,7 @@ function Shell() {
           <GlobalSearch />
           <div className="grow" />
           <Menu trigger={(t) => <Button variant="primary" icon={Plus} onClick={t}>New</Button>}>
+            <button onClick={() => go('/calendar?new=1')}><CalendarPlus />Commitment to a client</button>
             <button onClick={() => go('/leads?new=1')}><Users />Lead / enquiry</button>
             <button onClick={() => go('/calls')}><PhoneCall />Log a call</button>
             <button onClick={() => go('/doc/new?type=quotation')}><FileText />Quotation</button>
@@ -162,12 +167,13 @@ function Shell() {
         </main>
       </div>
       <nav className="bottom-nav" aria-label="Main">
-        {[{ to: 'dashboard', label: 'Home', icon: LayoutDashboard }, { to: 'leads', label: 'Leads', icon: Users }, { to: 'calls', label: 'Calls', icon: PhoneCall },
+        {[{ to: 'dashboard', label: 'Home', icon: LayoutDashboard }, { to: 'calendar', label: 'Calendar', icon: CalendarDays }, { to: 'leads', label: 'Leads', icon: Users }, { to: 'calls', label: 'Calls', icon: PhoneCall },
           { to: 'invoices', label: 'Invoices', icon: Receipt }].map((it) => (
-          <a key={it.to} href={`#/${it.to}`} className={section === it.to ? 'on' : ''}><it.icon /><span>{it.label}</span></a>
+          <a key={it.to} href={`#/${it.to}`} className={section === it.to ? 'on' : ''}><span className="bn-ico"><it.icon />{it.to === 'calendar' && dueCount > 0 && <b className={`bn-count ${late ? 'warn' : ''}`}>{dueCount}</b>}</span><span>{it.label}</span></a>
         ))}
         <button type="button" className={open ? 'on' : ''} onClick={() => setOpen(true)}><MoreHorizontal /><span>More</span></button>
       </nav>
+      <ReminderPopup onOpen={(c) => go(`/calendar?open=${c.id}`)} />
       {pwOpen && <ChangePassword onClose={() => setPwOpen(false)} />}
       {install.helpModal}
     </div>
@@ -179,6 +185,7 @@ function Page({ route }) {
   switch (a) {
     case undefined:
     case 'dashboard': return <Dashboard />;
+    case 'calendar': return <Calendar query={route.query} />;
     case 'leads': return <Leads query={route.query} />;
     case 'calls': return <Calls />;
     case 'clients': return b ? <ClientDetail id={b} /> : <Clients query={route.query} />;

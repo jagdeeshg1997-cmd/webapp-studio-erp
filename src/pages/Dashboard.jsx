@@ -4,6 +4,7 @@ import { Wallet, TrendingUp, Repeat, AlertTriangle, ArrowRight, Phone, Users, Li
 import { useApp, useFetch, go } from '../lib/store.jsx';
 import { api } from '../lib/api.js';
 import { money, compact, monthLabel, dayMonth, relDays, todayISO } from '../lib/format.js';
+import { CommitmentsCard } from '../components/Commitments.jsx';
 import { Card, StatusBadge, Loading, Button, Empty, Progress, useUi } from '../components/ui.jsx';
 
 const INCOME = '#2F80ED';
@@ -98,6 +99,8 @@ export default function Dashboard() {
           <Button variant="navy" icon={FileText} onClick={() => go('/doc/new?type=quotation')}>New quotation</Button>
         </div>
       </div>
+
+      <CommitmentsCard />
 
       <div className="grid g4">
         <div className="card stat hero">

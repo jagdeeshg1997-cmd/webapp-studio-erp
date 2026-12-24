@@ -9,6 +9,7 @@ import { seedRealData } from './realdata.js';
 import { registerSending } from './sending.js';
 import { startProject, linkDocToProject } from './handover.js';
 import { registerBackup, runBackup } from './backup.js';
+import { registerCommitments, sendReminders } from './commitments.js';
 import { registerCrm, syncSheet, LEAD_STAGES } from './crm.js';
 
 const app = new Hono();
@@ -16,7 +17,7 @@ const COOKIE = 'ws_session';
 const SESSION_DAYS = 30;
 const STAFF = ['admin', 'staff'];
 const BACKUP_CRON = '30 20 * * *';
-const SHEET_CRON = '15 * * * *';
+const MINUTE_CRON = '* * * * *';
 const ACTIVE_PROJECT = "('planning','active','on_hold')";
 
 class HttpError extends Error {
@@ -857,6 +858,7 @@ app.get('/api/public/receipts/:token', async (c) => {
 registerSending(app, { staffOnly, fail });
 registerBackup(app, { adminOnly, fail });
 registerCrm(app, { staffOnly, adminOnly, fail });
+registerCommitments(app, { staffOnly, fail });
 
 app.all('/api/*', (c) => c.json({ error: 'Not found.' }, 404));
 
@@ -864,8 +866,10 @@ export default {
   fetch: app.fetch,
   // Optional daily job (see wrangler.jsonc "triggers"): drafts invoices for subscriptions that are due.
   async scheduled(event, env) {
-    // Every hour: pull new rows from the linked Google lead sheet.
-    if (event.cron === SHEET_CRON) {
+    if (event.cron === MINUTE_CRON) {
+      await sendReminders(env.DB).catch((e) => console.error('Reminders failed:', e.message));
+      // Once an hour, at quarter past: pull new rows from the linked Google lead sheet.
+      if (new Date(event.scheduledTime).getUTCMinutes() !== 15) return;
       const s = await getSettings(env.DB);
       if (s.crm.sheet_url && s.crm.sheet_auto) await syncSheet(env.DB).catch((e) => console.error('Sheet sync failed:', e.message));
       await run(env.DB, "DELETE FROM capture_hits WHERE at < datetime('now', '-1 day')");
@@ -879,6 +883,7 @@ export default {
     }
     await run(env.DB, "DELETE FROM sessions WHERE expires_at < ?", new Date().toISOString());
     await run(env.DB, "DELETE FROM login_attempts WHERE at < datetime('now', '-1 day')");
+    await run(env.DB, "DELETE FROM push_alerts WHERE created_at < datetime('now', '-3 days')").catch((e) => console.error(e.message));
     const s = await getSettings(env.DB);
     if (s.automation.auto_draft_subscriptions) {
       const due = await all(env.DB, "SELECT * FROM subscriptions WHERE status = 'active' AND next_due_date <= ?", today());

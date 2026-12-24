@@ -70,6 +70,12 @@ Emails go through [Resend](https://resend.com) (free for up to 3,000 emails a mo
 
 Every Send opens with **WhatsApp / other apps** selected. It shows the message (greeting, number, amount, due date, payment details) for you to edit, then opens your device's share menu with the PDF attached. Pick WhatsApp, WhatsApp Business, Gmail or any other app and choose the contact there. This works on phones and in Chrome or Edge on Windows and Mac. Where a browser can't open the share menu, the PDF downloads and the message is copied so you can attach and paste it.
 
+## Calendar and reminders
+
+**Calendar** holds everything promised to a client or lead: demos, meetings, call backs, quotations to send, deliveries. A call logged as *Meeting / demo booked* is added by itself, and lead follow-up dates show on it too.
+
+Press **Turn on** on the Calendar page once on each phone or computer to get notifications there, even when the ERP is closed: before each commitment, 30 minutes after it if it is still open, and a summary at 8:30 AM with anything overdue. A Cloudflare cron runs every minute for this. No keys to set up: the server makes its own push key on first use. The push itself is empty, so client names never pass through Google or Apple.
+
 ## Daily backup to Google Drive
 
 Every night at **2:00 AM IST** the ERP saves all its data to a folder called *Webapp Studio ERP Backups* in your Google Drive and keeps the last 30. There is no switch to remember: once Drive is connected it just runs. Settings → Backup shows the last backup, and has *Back up now*, *Download a backup now* and *Restore from a backup file*.

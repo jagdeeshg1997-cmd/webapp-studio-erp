@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Plus, Search, Building2, Phone, Mail, MessageCircle, MapPin, Pencil, FileText, Receipt, KeyRound, FolderKanban, Repeat, ArrowDownLeft } from 'lucide-react';
+import { Plus, Search, Building2, Phone, Mail, MessageCircle, MapPin, Pencil, FileText, Receipt, KeyRound, FolderKanban, Repeat, ArrowDownLeft, CalendarPlus } from 'lucide-react';
 import { useApp, useFetch, go } from '../lib/store.jsx';
 import { api } from '../lib/api.js';
 import { money, shortDate, cleanPhone } from '../lib/format.js';
@@ -88,6 +88,7 @@ export function ClientDetail({ id }) {
         <div className="page-actions">
           {isAdmin && <Button icon={KeyRound} onClick={() => setPortal(true)}>Portal login</Button>}
           <Button icon={Pencil} onClick={() => setEditing(true)}>Edit</Button>
+          <Button icon={CalendarPlus} onClick={() => go(`/calendar?new=1&client=${c.id}`)}>Commitment</Button>
           <Button icon={FileText} onClick={() => go(`/doc/new?type=quotation&client=${c.id}`)}>Quotation</Button>
           <Button variant="primary" icon={Receipt} onClick={() => go(`/doc/new?type=invoice&client=${c.id}`)}>Invoice</Button>
         </div>

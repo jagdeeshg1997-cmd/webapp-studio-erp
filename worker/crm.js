@@ -1,6 +1,7 @@
 // CRM: stage changes, tele-calling, assignment, and lead capture (website forms, spreadsheets, Google Sheet, API).
 import { all, first, run, today, getSettings } from './db.js';
 import { randomToken, sha256 } from './auth.js';
+import { bookFromCall } from './commitments.js';
 import { startProject } from './handover.js';
 import { rowToLead, phoneKey, parseTable, sheetCsvUrl } from '../shared/leadmap.js';
 
@@ -260,6 +261,7 @@ export function registerCrm(app, { staffOnly, adminOnly, fail }) {
     if (follow && status !== 'lost' && status !== 'won') parts.push(`Next follow-up ${follow}${b.follow_up_time ? ` ${b.follow_up_time}` : ''}`);
     await run(db, "INSERT INTO lead_activities (lead_id, kind, body, user_id, is_demo, outcome) VALUES (?, 'call', ?, ?, ?, ?)",
       lead.id, parts.join('. '), c.get('user').id, lead.is_demo, b.outcome);
+    if (b.outcome === 'meeting' && b.follow_up_date && !['won', 'lost'].includes(status)) await bookFromCall(db, lead, { date: b.follow_up_date, time: b.follow_up_time, notes: b.notes }, c.get('user').id);
     const project_id = status === 'won' && lead.status !== 'won' ? await startProject(db, lead.id, c.get('user').id) : null;
     return c.json({ ok: true, status, project_id });
   });

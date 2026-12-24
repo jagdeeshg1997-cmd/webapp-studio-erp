@@ -4,7 +4,7 @@ import { computeTotals } from '../shared/calc.js';
 import { randomToken } from './auth.js';
 import { DEFAULT_SETTINGS } from './defaults.js';
 
-const DEMO_TABLES = ['subscription_invoices', 'outbox', 'payments', 'expenses', 'documents', 'tasks', 'projects', 'lead_activities', 'leads', 'subscriptions', 'clients'];
+const DEMO_TABLES = ['subscription_invoices', 'outbox', 'payments', 'expenses', 'documents', 'tasks', 'projects', 'lead_activities', 'commitments', 'leads', 'subscriptions', 'clients'];
 
 export async function demoCounts(db) {
   const out = {};

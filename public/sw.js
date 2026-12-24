@@ -33,3 +33,41 @@ self.addEventListener('fetch', (e) => {
     })));
   }
 });
+
+// ---------- commitment reminders ----------
+// The push is empty; the text is fetched here with the user's own login, so client names never pass through Google or Apple.
+self.addEventListener('push', (e) => {
+  e.waitUntil((async () => {
+    let alerts = [];
+    try {
+      const sub = await self.registration.pushManager.getSubscription();
+      const res = await fetch('/api/push/pending', { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ endpoint: sub.endpoint }) });
+      if (res.ok) alerts = await res.json();
+      else alerts = [{ title: 'You have a reminder', body: 'Open the ERP and sign in to see it.' }];
+    } catch { alerts = [{ title: 'You have a reminder', body: 'Open the ERP to see it.' }]; }
+    if (!alerts.length) alerts = [{ title: 'Check your calendar', body: 'Open the ERP to see your commitments.' }];
+    await Promise.all(alerts.map((a) => self.registration.showNotification(a.title, {
+      body: a.body || '', icon: '/icon-192.png', tag: a.commitment_id ? `c${a.commitment_id}` : 'ws-reminder', renotify: true,
+      requireInteraction: !!a.commitment_id, data: { id: a.commitment_id || null },
+      actions: a.commitment_id ? [{ action: 'done', title: 'Done' }, { action: 'snooze', title: 'In 15 min' }] : [],
+    })));
+  })());
+});
+
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const { id } = e.notification.data || {};
+  const open = async () => {
+    const url = `/#/calendar${id ? `?open=${id}` : ''}`;
+    const [win] = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    if (!win) return self.clients.openWindow(url);
+    await win.focus();
+    win.postMessage({ go: url.slice(2) });
+  };
+  const act = async () => {
+    const [path, body] = e.action === 'done' ? ['status', { status: 'done' }] : ['snooze', { minutes: 15 }];
+    const res = await fetch(`/api/commitments/${id}/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify(body) }).catch(() => null);
+    if (!res || !res.ok) await open();
+  };
+  e.waitUntil(id && e.action ? act() : open());
+});

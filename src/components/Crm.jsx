@@ -1,6 +1,6 @@
 // Shared CRM pieces: lead card, call logging, lost reason, and the lead detail drawer.
 import { useMemo, useState } from 'react';
-import { Phone, Calendar, MessageCircle, Mail, UserCheck, FileText, Pencil, StickyNote, PhoneCall, Check, ChevronDown, ChevronUp, Flame, ArrowRightLeft, Globe, FileSpreadsheet, Bot, Upload, UserPlus, FolderKanban } from 'lucide-react';
+import { Phone, Calendar, MessageCircle, Mail, UserCheck, FileText, Pencil, StickyNote, PhoneCall, Check, ChevronDown, ChevronUp, Flame, ArrowRightLeft, Globe, FileSpreadsheet, Bot, Upload, UserPlus, FolderKanban, CalendarPlus } from 'lucide-react';
 import { useApp, useFetch, go } from '../lib/store.jsx';
 import { api } from '../lib/api.js';
 import { money, shortDate, relDays, todayISO, addDays, cleanPhone, initials, fillTemplate } from '../lib/format.js';
@@ -224,6 +224,7 @@ export function LeadDetail({ lead, onClose, onEdit, onChanged }) {
           {lead.phone && <a className="btn sm wa" href={`https://wa.me/${cleanPhone(lead.phone)}`} target="_blank" rel="noreferrer"><MessageCircle />WhatsApp</a>}
           {lead.email && <a className="btn sm" href={`mailto:${lead.email}`}><Mail />Email</a>}
           <Button size="sm" variant="primary" icon={PhoneCall} onClick={() => setLogging(true)}>Log call</Button>
+          <Button size="sm" icon={CalendarPlus} onClick={() => go(`/calendar?new=1&lead=${lead.id}`)}>Commitment</Button>
         </div>
 
         <div>
