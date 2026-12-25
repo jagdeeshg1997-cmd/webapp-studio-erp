@@ -25,6 +25,7 @@ export async function clearDemo(db) {
     db.prepare(`UPDATE projects SET is_demo = 0 WHERE is_demo = 1 AND (
       id IN (SELECT project_id FROM tasks WHERE is_demo = 0 AND project_id IS NOT NULL)
       OR id IN (SELECT project_id FROM documents WHERE is_demo = 0 AND project_id IS NOT NULL)
+      OR id IN (SELECT project_id FROM payments WHERE is_demo = 0 AND project_id IS NOT NULL)
       OR id IN (SELECT project_id FROM expenses WHERE is_demo = 0 AND project_id IS NOT NULL))`),
     db.prepare(`UPDATE leads SET is_demo = 0 WHERE is_demo = 1 AND id IN (SELECT lead_id FROM lead_activities WHERE is_demo = 0)`),
     db.prepare(`UPDATE subscriptions SET is_demo = 0 WHERE is_demo = 1 AND id IN (
@@ -101,13 +102,13 @@ export async function loadDemo(db) {
   // Projects and tasks (timeline)
   const P = {};
   const projects = [
-    ['balaji', 'Balaji Textiles website + AI Search', 'active', -24, 18, 32000, '#2F80ED'],
-    ['dental', 'Arun Dental clinic website', 'active', -10, 25, 20000, '#16A34A'],
+    ['balaji', 'Balaji Textiles website + AI Search', 'active', -24, 18, 32000, '#2F80ED', 'build', { idea: d(-24), input: d(-22), concept: d(-8) }, { domain: d(-7), hosting: d(-6), design: d(-2) }],
+    ['dental', 'Arun Dental clinic website', 'active', -10, 25, 20000, '#16A34A', 'concept', { idea: d(-10), input: d(-6) }],
     ['nova', 'Nova Auto admin dashboard', 'planning', 3, 60, 55000, '#7C3AED'],
-    ['school', 'Kaveri School website & GMB', 'completed', -95, -40, 23500, '#F59E0B'],
+    ['school', 'Kaveri School website & GMB', 'completed', -95, -40, 23500, '#F59E0B', 'done', { delivery: d(-40) }],
   ];
-  for (const [ck, name, status, s, e, budget, color] of projects) {
-    P[ck] = await insert(db, 'projects', { name, client_id: C[ck], status, start_date: d(s), end_date: d(e), budget, color, description: null, ...demo });
+  for (const [ck, name, status, s, e, budget, color, stage = 'idea', stage_log = {}, build_steps = {}] of projects) {
+    P[ck] = await insert(db, 'projects', { name, client_id: C[ck], status, start_date: d(s), end_date: d(e), budget, color, description: null, stage, stage_log, build_steps, ...demo });
   }
   const tasks = [
     ['balaji', 'Kick-off and requirement gathering', 'Development', 'done', 'high', -24, -22, 100],

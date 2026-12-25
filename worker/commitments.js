@@ -80,6 +80,7 @@ export function registerCommitments(app, { staffOnly, fail }) {
     // A lead that became a client keeps its lead link, so the history still shows on the lead.
     const keepLead = client && old?.lead_id && Number(v.lead_id) === old.lead_id ? old.lead_id : null;
     const owner = v.owner_id ? await first(db, "SELECT id FROM users WHERE id = ? AND active = 1 AND role IN ('admin','staff')", v.owner_id) : null;
+    const project = v.project_id ? await first(db, 'SELECT id, client_id FROM projects WHERE id = ?', v.project_id) : null;
     const title = String(v.title || '').trim().slice(0, 200) || (kind === 'other' ? '' : KINDS[kind]);
     if (!title) fail(400, 'Write what was promised.');
     return {
@@ -87,6 +88,7 @@ export function registerCommitments(app, { staffOnly, fail }) {
       contact: client?.name || lead?.company || lead?.name || (String(v.contact || '').trim().slice(0, 120) || null),
       phone: client || lead ? null : (String(v.phone || '').trim().slice(0, 30) || null),
       client_id: client?.id || null, lead_id: lead?.id || keepLead,
+      project_id: project && (!project.client_id || project.client_id === client?.id) ? project.id : null,
       date: v.date, time: v.time || null,
       remind_before: REMIND.includes(Number(v.remind_before)) ? Number(v.remind_before) : 60,
       owner_id: owner?.id || null, notes: String(v.notes || '').trim().slice(0, 4000) || null,

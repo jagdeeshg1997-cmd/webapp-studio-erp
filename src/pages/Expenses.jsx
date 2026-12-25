@@ -6,7 +6,7 @@ import { Button, Card, Loading, Empty, Badge } from '../components/ui.jsx';
 import { FormDrawer } from '../components/FormDrawer.jsx';
 import { MODES } from './Payments.jsx';
 
-const schema = [
+export const expenseSchema = [
   { name: 'date', label: 'Date', type: 'date', required: true },
   { name: 'amount', label: 'Amount (₹)', type: 'number', required: true },
   { name: 'category_id', label: 'Category', type: 'category', module: 'expense', hint: 'Add your own categories in Settings.' },
@@ -86,7 +86,7 @@ export default function Expenses({ query }) {
           </div>
         </Card>
       </div>
-      {editing && <FormDrawer title={editing.id ? `Edit ${editing.number}` : 'New expense'} resource="expenses" module="expenses" schema={schema}
+      {editing && <FormDrawer title={editing.id ? `Edit ${editing.number}` : 'New expense'} resource="expenses" module="expenses" schema={expenseSchema}
         initial={{ date: todayISO(), mode: 'upi', ...editing }} onClose={() => setEditing(null)} onSaved={reload} />}
     </>
   );

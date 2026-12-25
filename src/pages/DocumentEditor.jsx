@@ -37,7 +37,7 @@ export default function DocumentEditor({ id, query = {} }) {
         : type === 'invoice' ? addDays(date, Number(settings.documents.invoice_due_days) || 7) : '',
       items: [], discount: 0, apply_gst: settings.gst.registered ? 1 : 0,
       gst_mode: client && client.state && client.state !== settings.business.state ? 'inter' : 'intra',
-      terms: settings.terms[type] || '', notes: '', package_note: '', title: '', project_id: '',
+      terms: settings.terms[type] || '', notes: '', package_note: '', title: '', project_id: Number(query.project) || '',
       extra: { show_savings: type === 'quotation' },
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps

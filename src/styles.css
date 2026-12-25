@@ -724,3 +724,84 @@ html, body { overscroll-behavior-y: none; -webkit-tap-highlight-color: transpare
 }
 @media (min-width: 701px) and (max-width: 1499px) { .cal-chip b { display: none; } }
 @media (min-width: 1500px) { .cal-day { min-height: max(128px, calc((100vh - 340px) / 5)); } }
+
+/* ---------- project workflow ---------- */
+.stage-bar { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; margin-top: 6px; }
+.stage-bar i { height: 5px; border-radius: 3px; background: var(--line); }
+.stage-bar i.done { background: var(--green); }
+.stage-bar i.now { background: var(--blue); }
+.wf { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.wf-stage { display: contents; }
+.wf-stage > button { grid-row: 1; grid-column: var(--i); position: relative; border: 0; background: none; padding: 0 4px; display: grid; justify-items: center; align-content: start; gap: 2px; color: var(--muted); }
+.wf-stage + .wf-stage > button::before { content: ''; position: absolute; top: 16px; right: calc(50% + 22px); width: calc(100% - 44px); height: 2px; background: var(--line); }
+.wf-stage.done > button::before, .wf-stage.now > button::before { background: var(--green) !important; }
+.wf-dot { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: #fff; border: 2px solid var(--line); font-weight: 600; font-size: 13px; margin-bottom: 4px; }
+.wf-dot svg { width: 17px; height: 17px; }
+.wf-stage.done .wf-dot { background: var(--green); border-color: var(--green); color: #fff; }
+.wf-stage.now .wf-dot { background: var(--blue); border-color: var(--blue); color: #fff; }
+.wf-stage > button:hover:not(:disabled) .wf-name { color: var(--blue-d); }
+.wf-stage > button:focus-visible { outline: 2px solid var(--blue); outline-offset: 4px; border-radius: 8px; }
+.wf-name { font-weight: 500; font-size: 13.5px; }
+.wf-stage.done .wf-name, .wf-stage.now .wf-name { color: var(--navy); }
+.wf-date { font-size: 12px; min-height: 18px; }
+.wf-stage.now .wf-date { color: var(--blue-d); }
+.wf-build { grid-row: 2; grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line-2); }
+.wf-build-head { font-size: 13px; color: var(--muted); margin-right: 6px; }
+.wf-build-head b { color: var(--navy); font-weight: 600; }
+.wf-step { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 9px; padding: 7px 12px; font-size: 13px; cursor: pointer; user-select: none; }
+.wf-step:hover { border-color: #CBD3DC; }
+.wf-step input { width: 16px; height: 16px; margin: 0; accent-color: var(--green); cursor: inherit; }
+.wf-step.on { background: var(--green-50); border-color: #BBE5C8; color: #15803D; }
+
+.bill { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 28px; }
+.bill-step { position: relative; display: flex; flex-direction: column; gap: 8px; align-items: stretch; min-width: 0; }
+.bill-step + .bill-step::before { content: '→'; position: absolute; left: -21px; top: 3px; color: var(--faint); }
+.bill-step > p { margin: 0; }
+.bill-step > .btn { align-self: flex-start; max-width: 100%; }
+.bill-head { display: flex; align-items: center; justify-content: space-between; min-height: 28px; }
+.bill-head h4 { font-size: 13.5px; }
+.bill-doc { display: grid; gap: 4px; text-align: left; border: 1px solid var(--line); border-radius: 10px; background: #fff; padding: 9px 11px; }
+.bill-doc:hover { border-color: var(--blue); background: #F8FAFD; }
+.bill-doc.dead { opacity: .6; }
+.bill-due { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--line-2); padding-bottom: 8px; }
+.bill-follow { border: 0; background: none; padding: 0; text-align: left; display: flex; gap: 8px; align-items: flex-start; }
+.bill-follow svg { flex: none; margin-top: 3px; color: var(--muted); }
+.bill-follow span span { display: block; overflow-wrap: anywhere; }
+.link-doc { width: 230px; }
+
+.proj-cols { columns: 2; column-gap: 16px; }
+.proj-cols > .card { break-inside: avoid; margin-bottom: 16px; }
+.proj-tasks > .card-head { flex-wrap: wrap; }
+.upd-form { display: grid; gap: 8px; }
+.upd-form .textarea { min-height: 60px; }
+.upd-form .btn { justify-self: end; }
+.upd-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.upd-body svg { vertical-align: -2px; margin-right: 6px; color: var(--green); }
+.upd.stage .upd-body { color: var(--muted); }
+.upd-del { border: 0; background: none; color: var(--faint); padding: 4px; }
+.upd-del:hover { color: var(--red); }
+@media (min-width: 1500px) { .proj-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: start; } .proj-cols > .card { margin: 0; } }
+@media (max-width: 1180px) { .bill { grid-template-columns: repeat(2, minmax(0, 1fr)); } .bill-step:nth-child(3)::before { display: none; } }
+@media (max-width: 900px) { .proj-cols { columns: 1; } }
+@media (max-width: 700px) {
+  /* the workflow runs top to bottom, with the checklist under Build */
+  .wf { display: block; }
+  .wf-stage { display: block; position: relative; padding-bottom: 14px; }
+  .wf-stage:last-child { padding-bottom: 0; }
+  .wf-stage:not(:last-child)::after { content: ''; position: absolute; left: 16px; top: 38px; bottom: 4px; width: 2px; background: var(--line); }
+  .wf-stage.done::after { background: var(--green); }
+  .wf-stage > button { width: 100%; display: flex; align-items: center; gap: 12px; padding: 0; text-align: left; }
+  .wf-stage > button::before { display: none; }
+  .wf-dot { margin: 0; flex: none; }
+  .wf-date { margin-left: auto; min-height: 0; }
+  .wf-build { margin: 10px 0 0 46px; padding: 0; border: 0; }
+  .wf-build-head { width: 100%; }
+  .wf-step { min-height: 40px; }
+  .bill { grid-template-columns: 1fr; gap: 18px; }
+  .bill-step + .bill-step { border-top: 1px solid var(--line-2); padding-top: 12px; }
+  .bill-step + .bill-step::before { display: none; }
+  .link-doc { width: 170px; }
+  .proj-tasks > .card-head > .row { width: 100%; flex-wrap: wrap; }
+  .proj-tasks > .card-head .btn-group { flex: 1 1 100%; }
+  .proj-tasks > .card-head .btn-group button { flex: 1; justify-content: center; }
+}

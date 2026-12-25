@@ -10,6 +10,7 @@ import { registerSending } from './sending.js';
 import { startProject, linkDocToProject } from './handover.js';
 import { registerBackup, runBackup } from './backup.js';
 import { registerCommitments, sendReminders } from './commitments.js';
+import { registerProjects } from './projects.js';
 import { registerCrm, syncSheet, LEAD_STAGES } from './crm.js';
 
 const app = new Hono();
@@ -390,7 +391,13 @@ function cleanRow(cfg, body) {
   return row;
 }
 
-const parseExtra = (r) => (r && typeof r.extra === 'string' ? { ...r, extra: JSON.parse(r.extra || '{}') } : r);
+const JSON_COLS = ['extra', 'stage_log', 'build_steps'];
+const parseExtra = (r) => {
+  if (!r) return r;
+  const out = { ...r };
+  for (const k of JSON_COLS) if (typeof out[k] === 'string') out[k] = JSON.parse(out[k] || '{}');
+  return out;
+};
 
 for (const [name, cfg] of Object.entries(RESOURCES)) {
   const alias = cfg.alias;
@@ -677,14 +684,15 @@ app.get('/api/payments/:id', staffOnly, async (c) => {
   return c.json(parseExtra(p));
 });
 
-const PAY_COLS = ['date', 'client_id', 'party', 'document_id', 'expense_id', 'amount', 'mode', 'reference', 'category_id', 'notes', 'extra'];
+const PAY_COLS = ['date', 'client_id', 'party', 'document_id', 'expense_id', 'amount', 'mode', 'reference', 'category_id', 'project_id', 'notes', 'extra'];
 
 async function payRow(db, b) {
   const row = cleanRow({ cols: PAY_COLS }, b);
   if (!(Number(row.amount) > 0)) fail(400, 'Enter an amount greater than zero.');
   if (row.document_id) {
-    const d = await first(db, 'SELECT client_id FROM documents WHERE id = ?', row.document_id);
+    const d = await first(db, 'SELECT client_id, project_id FROM documents WHERE id = ?', row.document_id);
     if (d) row.client_id = d.client_id;
+    if (d?.project_id) row.project_id = d.project_id;
   }
   return row;
 }
@@ -822,7 +830,8 @@ app.get('/api/portal', requireRole('client'), async (c) => {
     all(db, "SELECT id, number, date, amount, mode, share_token FROM payments WHERE client_id = ? AND direction = 'in' ORDER BY date DESC", u.client_id),
     all(db, "SELECT id, name, amount, billing_cycle, next_due_date, status FROM subscriptions WHERE client_id = ? AND status != 'cancelled'", u.client_id),
   ]);
-  return c.json({ client, projects, tasks, documents: documents.map(decorate), payments, subscriptions,
+  // The workflow stages are for the studio, not the client.
+  return c.json({ client, projects: projects.map(({ stage, stage_log, build_steps, ...p }) => p), tasks, documents: documents.map(decorate), payments, subscriptions,
     business: { name: s.business.name, phone: s.business.phone, email: s.business.email, website: s.business.website } });
 });
 
@@ -859,6 +868,7 @@ registerSending(app, { staffOnly, fail });
 registerBackup(app, { adminOnly, fail });
 registerCrm(app, { staffOnly, adminOnly, fail });
 registerCommitments(app, { staffOnly, fail });
+registerProjects(app, { staffOnly, fail, DOC_SELECT, PAY_SELECT, EXPENSE_SELECT: RESOURCES.expenses.list, decorate, parseExtra });
 
 app.all('/api/*', (c) => c.json({ error: 'Not found.' }, 404));
 

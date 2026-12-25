@@ -131,7 +131,7 @@ export function CommitmentForm({ initial, onClose }) {
   const { changed } = useCommitments();
   const { setStatus } = useCommitmentActions();
   const editing = !!initial.id;
-  const [v, setV] = useState(() => ({ kind: 'demo', title: '', contact: '', phone: '', client_id: null, lead_id: null, date: todayISO(), time: '', remind_before: 60, owner_id: user.id, notes: '', ...initial }));
+  const [v, setV] = useState(() => ({ kind: 'demo', title: '', contact: '', phone: '', client_id: null, lead_id: null, project_id: null, date: todayISO(), time: '', remind_before: 60, owner_id: user.id, notes: '', ...initial }));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const set = (p) => setV((s) => ({ ...s, ...p }));
@@ -140,7 +140,7 @@ export function CommitmentForm({ initial, onClose }) {
     e.preventDefault();
     setSaving(true); setError('');
     try {
-      const body = Object.fromEntries(['kind', 'title', 'contact', 'phone', 'client_id', 'lead_id', 'date', 'time', 'remind_before', 'owner_id', 'notes'].map((k) => [k, v[k]]));
+      const body = Object.fromEntries(['kind', 'title', 'contact', 'phone', 'client_id', 'lead_id', 'project_id', 'date', 'time', 'remind_before', 'owner_id', 'notes'].map((k) => [k, v[k]]));
       if (editing) await api.put(`/commitments/${initial.id}`, body); else await api.post('/commitments', body);
       toast(editing ? 'Changes saved' : `Added for ${relDays(v.date).toLowerCase()}`);
       await changed();

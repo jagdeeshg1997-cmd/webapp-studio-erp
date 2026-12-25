@@ -16,7 +16,7 @@ Runs on **Cloudflare Workers** with a **D1** database. A single Worker serves bo
 | Payment In / Out | Receipts against invoices (partial payments supported) or advances; payments to vendors and freelancers; branded receipt PDF |
 | Expenses | Categories, monthly filter, category breakdown, GST paid field |
 | Subscriptions | Monthly services (Website SEO, GMB SEO…), next bill date, one-click "Bill", "Bill all due", optional daily auto-draft |
-| Projects & Tasks | Gantt-style completion timeline (progress fill, completion markers, late tasks, today line), Kanban board, list |
+| Projects & Tasks | One page per project: workflow (Idea → Input → Concept → Build → Revisions → Final output → Delivery) with a Build checklist (Domain, Hosting, Design, Backend, Test), updates, transactions, purchases & expenses, and billing from quotation to follow-up. Gantt-style completion timeline (progress fill, completion markers, late tasks, today line), Kanban board, list |
 | Settings | Business details, GST on/off, numbering, bank & UPI (adds a UPI QR to invoices), default terms, share message templates, **your own categories**, **custom fields** for any form, users & roles, client portal, demo data |
 | Client portal | Clients with an active project sign in to see progress, timeline, documents and payments |
 
@@ -105,9 +105,9 @@ For live reloading of the UI while you edit, run `npx wrangler dev` in one termi
 ## Project layout
 
 ```
-worker/        Cloudflare Worker (Hono): auth, API, numbering, demo data, real seed data, sending
+worker/        Cloudflare Worker (Hono): auth, API, project workflow, numbering, demo data, real seed data, sending
 migrations/    D1 schema
-shared/        Totals / GST / amount-in-words logic used by both the Worker and the browser
+shared/        Workflow stages and totals / GST / amount-in-words logic used by both the Worker and the browser
 src/           React app (pages, components, A4 document sheet, PDF + sharing)
 public/        Logo, icon, favicon
 ```

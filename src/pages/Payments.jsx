@@ -62,7 +62,7 @@ export function PaymentForm({ direction, initial = {}, onClose, onSaved }) {
         {direction === 'in' ? (
           <>
             <Field label="Client" required className="full">
-              <select className="select" value={f.client_id || ''} onChange={(e) => setF({ ...f, client_id: e.target.value, document_id: '' })} required>
+              <select className="select" value={f.client_id || ''} onChange={(e) => setF({ ...f, client_id: e.target.value, document_id: '', project_id: '' })} required>
                 <option value="">Select client…</option>
                 {lookups.clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
@@ -87,6 +87,14 @@ export function PaymentForm({ direction, initial = {}, onClose, onSaved }) {
             {cats(direction === 'in' ? 'payment_in' : 'payment_out').map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         </Field>
+        {!f.document_id && (
+          <Field label="Project (optional)" className="full">
+            <select className="select" value={f.project_id || ''} onChange={(e) => set('project_id', e.target.value)}>
+              <option value="">No project</option>
+              {lookups.projects.filter((p) => direction === 'out' || !f.client_id || p.client_id === Number(f.client_id)).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+          </Field>
+        )}
         <Field label="Notes" className="full"><textarea className="textarea" value={f.notes || ''} onChange={(e) => set('notes', e.target.value)} /></Field>
         <CustomFieldInputs module={direction === 'in' ? 'payments_in' : 'payments_out'} extra={f.extra || {}} onChange={(x) => set('extra', x)} />
       </form>

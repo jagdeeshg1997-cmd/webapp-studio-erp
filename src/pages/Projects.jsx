@@ -1,11 +1,13 @@
 import { useState } from 'react';
-import { PaymentForm } from './Payments.jsx';
-import { Plus, FolderKanban, Pencil, GanttChart, LayoutGrid, List, Calendar, IndianRupee, Receipt, BellRing } from 'lucide-react';
+import { Plus, FolderKanban, Pencil, GanttChart, LayoutGrid, List, Calendar, IndianRupee } from 'lucide-react';
+import { api } from '../lib/api.js';
 import { useApp, useFetch, go } from '../lib/store.jsx';
 import { money, shortDate, todayISO, addDays, daysBetween } from '../lib/format.js';
-import { Button, Card, Loading, Empty, StatusBadge, Ring, Segmented, Tabs, label } from '../components/ui.jsx';
+import { Button, Card, Loading, Empty, StatusBadge, Ring, Segmented, Tabs, label, useUi } from '../components/ui.jsx';
 import { FormDrawer } from '../components/FormDrawer.jsx';
 import { Gantt, TaskBoard, TaskList, TaskForm } from '../components/Timeline.jsx';
+import { StageBar, Workflow, Updates } from '../components/ProjectWorkflow.jsx';
+import { Billing, ProjectExpenses, Transactions, projectMoney } from '../components/ProjectMoney.jsx';
 
 const PROJECT_STATUSES = ['planning', 'active', 'on_hold', 'completed', 'cancelled'];
 export const projectSchema = [
@@ -46,6 +48,7 @@ export function Projects({ query }) {
                 <div className="grow"><h3 style={{ fontSize: 15.5 }}>{p.name}</h3><div className="small muted">{p.client_name || 'Internal'}</div></div>
                 <Ring value={p.progress} color={p.status === 'completed' ? '#16A34A' : p.color} />
               </div>
+              {p.status !== 'cancelled' && <StageBar project={p} />}
               <div className="row wrap small muted" style={{ gap: 14 }}>
                 <span className="row" style={{ gap: 5 }}><Calendar size={14} />{shortDate(p.start_date)} – {shortDate(p.end_date)}</span>
                 {p.budget > 0 && <span className="row" style={{ gap: 5 }}><IndianRupee size={14} />{money(p.budget, { symbol: false })}</span>}
@@ -68,88 +71,63 @@ export function Projects({ query }) {
 
 export function ProjectDetail({ id }) {
   const { lookups } = useApp();
+  const { toast } = useUi();
   const { data: p, reload } = useFetch(`/projects/${id}`);
+  const { data: page, error, reload: reloadPage } = useFetch(`/projects/${id}/page`);
   const { data: allTasks, reload: reloadTasks } = useFetch('/tasks');
-  const { data: docs, reload: reloadDocs } = useFetch('/documents');
-  const [paying, setPaying] = useState(null);
   const [view, setView] = useState(() => localStorage.getItem('ws.project.view') || 'timeline');
   const [editing, setEditing] = useState(false);
   const [task, setTask] = useState(null);
-  if (!p || !allTasks || !docs) return <Loading />;
+  if (error && !page) return <Card><Empty icon={FolderKanban} title="This project could not be opened" action={<Button onClick={() => go('/projects')}>All projects</Button>}>{error.message}</Empty></Card>;
+  if (!p || !page || !allTasks) return <Loading />;
   const tasks = allTasks.filter((t) => t.project_id === Number(id));
-  const myDocs = docs.filter((d) => d.project_id === Number(id));
   const changeView = (v) => { setView(v); localStorage.setItem('ws.project.view', v); };
-  const refresh = () => { reload(); reloadTasks(); };
+  const refresh = () => Promise.all([reload(), reloadPage()]);
+  const refreshTasks = () => { reload(); reloadTasks(); };
+  const complete = async () => {
+    try { await api.put(`/projects/${p.id}`, { status: 'completed' }); toast('Project completed'); } catch (e) { toast(e.message, 'error'); }
+    reload();
+  };
   const late = tasks.filter((t) => t.status !== 'done' && t.due_date && t.due_date < todayISO()).length;
-  const live = myDocs.filter((d) => !['draft', 'cancelled'].includes(d.state));
-  const invoices = live.filter((d) => d.type === 'invoice');
-  const orders = live.filter((d) => d.type === 'sale_order' && d.status === 'confirmed');
-  const invoiced = invoices.reduce((a, d) => a + d.total, 0);
-  const received = [...invoices, ...orders].reduce((a, d) => a + (d.paid || 0), 0);
-  const dues = [...invoices.filter((d) => d.balance > 0.5), ...orders.filter((d) => d.balance > 0.5)]
-    .sort((a, b) => (a.due_date || '9999').localeCompare(b.due_date || '9999'));
-  const toCollect = dues.reduce((a, d) => a + d.balance, 0);
-  const overdueAmt = dues.filter((d) => d.state === 'overdue').reduce((a, d) => a + d.balance, 0);
+  const m = projectMoney(page);
 
   return (
     <>
       <div className="crumbs"><a href="#/projects">Projects</a> / <span>{p.name}</span></div>
       <div className="page-head">
         <div className="row">
-          <Ring value={p.progress} color={p.status === 'completed' ? '#16A34A' : p.color} size={60} />
           <div><h1>{p.name}</h1><p>{p.client_id ? <a href={`#/clients/${p.client_id}`}>{p.client_name}</a> : 'Internal'} · {shortDate(p.start_date)} – {shortDate(p.end_date)}</p></div>
           <StatusBadge status={p.status} />
         </div>
-        <div className="page-actions">
-          <Segmented value={view} onChange={changeView} items={[{ value: 'timeline', label: 'Timeline', icon: GanttChart }, { value: 'board', label: 'Board', icon: LayoutGrid }, { value: 'list', label: 'List', icon: List }]} />
-          <Button icon={Pencil} onClick={() => setEditing(true)}>Edit</Button>
-          <Button variant="primary" icon={Plus} onClick={() => setTask({ project_id: p.id })}>Add task</Button>
-        </div>
+        <div className="page-actions"><Button icon={Pencil} onClick={() => setEditing(true)}>Edit</Button></div>
       </div>
+      <Workflow project={p} onChanged={refresh} onComplete={complete} />
       <div className="grid g4 mb16">
-        <div className="card stat"><div className="label">Completion</div><div className="value">{Math.round(p.progress)}%</div><div className="foot">{p.done_count} of {p.task_count} tasks done{late ? <span style={{ color: 'var(--red)' }}> · {late} late</span> : ''}</div></div>
-        <div className="card stat"><div className="label">Project value</div><div className="value">{money(p.budget)}</div></div>
-        <div className="card stat"><div className="label">Invoiced</div><div className="value">{money(invoiced)}</div><div className="foot">{money(received)} received</div></div>
-        <div className="card stat"><div className="label">To collect</div><div className="value" style={{ color: overdueAmt ? 'var(--red)' : undefined }}>{money(toCollect)}</div><div className="foot">{overdueAmt ? `${money(overdueAmt)} overdue` : dues.length ? `${dues.length} pending` : 'All settled'}</div></div>
+        <div className="card stat"><div className="label">Project value</div><div className="value">{money(p.budget)}</div><div className="foot">{money(m.invoiced)} invoiced</div></div>
+        <div className="card stat"><div className="label">Received</div><div className="value">{money(m.received)}</div>{m.advance > 0 && <div className="foot">{money(m.advance)} not matched to an invoice</div>}</div>
+        <div className="card stat"><div className="label">To collect</div><div className="value" style={{ color: m.overdue ? 'var(--red)' : undefined }}>{money(m.toCollect)}</div><div className="foot">{m.overdue ? `${money(m.overdue)} overdue` : m.dues.length ? `${m.dues.length} pending` : 'Nothing pending'}</div></div>
+        <div className="card stat"><div className="label">Spent</div><div className="value">{money(m.spent)}</div><div className="foot">{!m.spent ? 'Nothing spent yet' : m.received >= m.spent ? `${money(m.received - m.spent)} left from received` : `${money(m.spent - m.received)} more than received`}</div></div>
       </div>
-      {dues.length > 0 && (
-        <Card className="mb16" title="Payment follow-ups" pad={false}>
-          <div className="mt8">{dues.map((d) => {
-            const days = d.due_date ? daysBetween(todayISO(), d.due_date) : null;
-            const when = d.type === 'sale_order' ? 'Advance / balance on order' : days === null ? 'No due date' : days < 0 ? `Overdue by ${-days} day${days === -1 ? '' : 's'}` : days === 0 ? 'Due today' : `Due ${shortDate(d.due_date)}`;
-            return (
-              <div key={d.id} className="list-row pay-row">
-                <BellRing size={16} color={days !== null && days < 0 ? '#DC2626' : '#5B636B'} />
-                <div className="grow click" onClick={() => go(`/doc/${d.id}`)}>
-                  <div className="cell-title">{d.number} <span className="mono">{money(d.balance)}</span></div>
-                  <div className={`small ${days !== null && days < 0 ? 'overdue' : 'muted'}`}>{when}{d.paid > 0 ? ` · ${money(d.paid)} paid` : ''}</div>
-                </div>
-                <Button size="sm" icon={IndianRupee} onClick={() => setPaying(d)}>Record</Button>
-              </div>);
-          })}</div>
-        </Card>
-      )}
-      <Card pad={false}>
-        {tasks.length === 0 ? <Empty title="No tasks yet" action={<Button variant="primary" icon={Plus} onClick={() => setTask({ project_id: p.id })}>Add the first task</Button>}>Break the project into tasks with start and due dates to build its timeline.</Empty>
-          : view === 'timeline' ? <Gantt tasks={tasks} projects={lookups.projects.filter((x) => x.id === p.id)} onOpen={setTask} groupBy={false} />
-            : view === 'board' ? <div style={{ padding: 14 }}><TaskBoard tasks={tasks} onOpen={setTask} onChanged={refresh} showProject={false} /></div>
-              : <TaskList tasks={tasks} onOpen={setTask} onChanged={refresh} />}
+      <Billing project={p} page={page} dues={m.dues} onChanged={refresh} onAddClient={() => setEditing(true)} />
+      <div className="proj-cols mb16">
+        <Updates projectId={p.id} updates={page.updates} onChanged={reloadPage} />
+        <Transactions project={p} payments={page.payments} onChanged={reloadPage} />
+        <ProjectExpenses project={p} expenses={page.expenses} onChanged={reloadPage} />
+      </div>
+      <Card pad={false} title="Tasks" sub={tasks.length ? <>{p.done_count} of {p.task_count} done · {Math.round(p.progress)}%{late ? <span style={{ color: 'var(--red)' }}> · {late} late</span> : ''}</> : null}
+        className="proj-tasks" actions={tasks.length > 0 && <>
+          <Segmented value={view} onChange={changeView} items={[{ value: 'timeline', label: 'Timeline', icon: GanttChart }, { value: 'board', label: 'Board', icon: LayoutGrid }, { value: 'list', label: 'List', icon: List }]} />
+          <Button icon={Plus} onClick={() => setTask({ project_id: p.id })}>Add task</Button></>}>
+        <div className="mt16">
+          {tasks.length === 0 ? <Empty title="No tasks yet" action={<Button icon={Plus} onClick={() => setTask({ project_id: p.id })}>Add the first task</Button>}>Break the project into tasks with start and due dates to build its timeline.</Empty>
+            : view === 'timeline' ? <Gantt tasks={tasks} projects={lookups.projects.filter((x) => x.id === p.id)} onOpen={setTask} groupBy={false} />
+              : view === 'board' ? <div style={{ padding: 14 }}><TaskBoard tasks={tasks} onOpen={setTask} onChanged={refreshTasks} showProject={false} /></div>
+                : <TaskList tasks={tasks} onOpen={setTask} onChanged={refreshTasks} />}
+        </div>
       </Card>
-      {myDocs.length > 0 && (
-        <Card className="mt16" title="Documents for this project" pad={false}>
-          <div className="mt8">{myDocs.map((d) => (
-            <div key={d.id} className="list-row click" onClick={() => go(`/doc/${d.id}`)}>
-              <Receipt size={16} color="#5B636B" /><div className="grow"><span className="cell-title">{d.number}</span> <span className="small muted">{shortDate(d.date)}</span></div>
-              <span className="mono">{money(d.total)}</span><StatusBadge status={d.state} />
-            </div>))}
-          </div>
-        </Card>
-      )}
       {p.description && <Card className="mt16" title="Description"><div style={{ whiteSpace: 'pre-wrap' }}>{p.description}</div></Card>}
-      {editing && <FormDrawer title="Edit project" resource="projects" module="projects" schema={projectSchema} initial={p} onClose={() => setEditing(false)} onSaved={(x) => (x ? reload() : go('/projects'))} />}
-      {task && <TaskForm initial={task} onClose={() => setTask(null)} onSaved={refresh} />}
-      {paying && <PaymentForm direction="in" initial={{ document_id: paying.id, client_id: paying.client_id, amount: Math.max(0, paying.balance), category_id: '' }}
-        onClose={() => setPaying(null)} onSaved={() => { setPaying(null); reloadDocs(); }} />}
+      {editing && <FormDrawer title="Edit project" resource="projects" module="projects" schema={projectSchema} initial={p} onClose={() => setEditing(false)} onSaved={(x) => (x ? refresh() : go('/projects'))} />}
+      {task && <TaskForm initial={task} onClose={() => setTask(null)} onSaved={refreshTasks} />}
     </>
   );
 }
